@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://ljutcgmgtqfkwkxdbiyb.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Work Roadmap</title>
+  <link rel="stylesheet" href="./board.css">
+  <link rel="stylesheet" href="./work.css">
+  <script defer src="./editor.js"></script>
+  <script defer src="./work.js"></script>
+</head>
+<body>
+  <header><div class="bar">
+    <a class="brand" href="#2027"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#2458d3"/><path d="M8 9h9m-5 7h12M8 23h7" fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round"/></svg>Work Roadmap</a>
+    <nav id="tabs" hidden aria-label="메뉴"><a href="#2027" id="home">로드맵</a><a href="#tasks" id="tasks">업무 정리</a></nav>
+    <button type="button" id="logout" hidden>로그아웃</button>
+  </div></header>
+  <main>
+    <section id="gate" aria-labelledby="welcome">
+      <div class="illustration" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="intro">
+        <h1 id="welcome">연간 로드맵</h1>
+        <p id="hint" role="status">등록된 계정으로 로그인하면 연도별 일정과 업무를 확인할 수 있습니다.</p>
+        <button class="primary" type="button" id="login" disabled>Google 계정으로 로그인</button>
+        <noscript>이 화면을 사용하려면 JavaScript를 켜 주세요.</noscript>
+      </div>
+    </section>
+    <section id="workspace" hidden>
+      <div class="heading">
+        <h1 id="title">연간 로드맵</h1>
+        <div class="actions"><nav id="years" aria-label="연도"><a href="#2026">2026년</a><a href="#2027">2027년</a></nav>
+        <button type="button" id="reload">새로고침</button></div>
+      </div>
+      <p id="notice" role="status" hidden></p>
+      <div id="cultureRoadmapPage"></div>
+      <div id="list" hidden></div>
+    </section>
+  </main>
+  <dialog id="cultureRoadmapEditor" lang="ko" aria-labelledby="roadmapEditorTitle">
+ <form id="cultureRoadmapForm">
+  <div class="dialog-top"><h2 id="roadmapEditorTitle" tabindex="-1">일정 추가</h2><button id="roadmapEditorClose" type="button">닫기</button></div>
+  <label class="roadmap-editor-field"><span id="roadmapEditorNameLabel">일정 이름</span><input id="roadmapEditorName" required maxlength="60" autocomplete="off"></label>
+  <div id="roadmapEditorPlacement" class="roadmap-editor-pair">
+   <label class="roadmap-editor-field"><span id="roadmapEditorActivityLabel">활동</span><select id="roadmapEditorActivity" aria-labelledby="roadmapEditorActivityLabel"></select></label>
+   <label class="roadmap-editor-field"><span id="roadmapEditorMonthLabel">시작 월</span><select id="roadmapEditorMonth" aria-labelledby="roadmapEditorMonthLabel"></select></label>
+   <label class="roadmap-editor-field"><span>종료 월</span><select id="roadmapEditorEndMonth"></select></label>
+  </div>
+  <label id="roadmapEditorPositionField" class="roadmap-editor-field" hidden><span id="roadmapEditorPositionLabel">행 위치</span><select id="roadmapEditorPosition" aria-labelledby="roadmapEditorPositionLabel"></select></label>
+  <details id="roadmapEditorDetails" class="roadmap-editor-details" hidden>
+   <summary>기록 상세</summary>
+   <dl id="roadmapEditorDetailList"></dl>
+  </details>
+  <p id="roadmapEditorError" class="roadmap-editor-error" role="alert" hidden></p>
+  <p id="roadmapEditorDeleteHint" class="roadmap-editor-delete-hint" hidden></p>
+  <div id="roadmapEditorActions" class="roadmap-editor-actions">
+   <button id="roadmapEditorDelete" class="roadmap-delete-button" type="button" aria-describedby="roadmapEditorDeleteHint" hidden>삭제</button>
+   <button id="roadmapEditorSave" class="primary" type="submit">저장</button>
+  </div>
+  <div id="roadmapEditorDeleteConfirm" class="roadmap-delete-confirm" role="group" aria-labelledby="roadmapEditorDeletePrompt" hidden>
+   <p id="roadmapEditorDeletePrompt" tabindex="-1"></p>
+   <div class="roadmap-editor-actions">
+    <button id="roadmapEditorDeleteCancel" type="button">취소</button>
+    <button id="roadmapEditorDeleteApply" class="roadmap-delete-button" type="button">삭제 확인</button>
+   </div>
+  </div>
+ </form>
+</dialog>
+
+</body>
+</html>

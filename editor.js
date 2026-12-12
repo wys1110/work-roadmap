@@ -1,0 +1,716 @@
+(function () {
+  'use strict';
+
+  const months = Array.from({length: 12}, (_, index) => index + 1);
+  const lastMonth = months.at(-1);
+  const dragHoldMs = 500;
+  const $ = id => document.getElementById(id);
+  const dataNode = (tag, text = '', className = '') => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+  const messageFor = {
+    ROADMAP_DUPLICATE: '같은 이름의 활동이 이미 있어요.',
+    INVALID_ROADMAP: '활동 이름과 일정 위치를 확인해 주세요.',
+    ROADMAP_LIMIT: '저장 가능한 활동 또는 일정 수를 넘었습니다.',
+    ROADMAP_CONFLICT: '다른 곳에서 먼저 수정했어요. 최신 내용에서 다시 저장해 주세요.',
+    ROADMAP_ACTIVITY_NOT_EMPTY: '이 활동의 일정을 옮기거나 삭제하면 활동을 삭제할 수 있어요.',
+    ROADMAP_LAST_ACTIVITY: '로드맵에는 활동이 하나 이상 있어야 해요.',
+  };
+
+  function command(label, name, className) {
+    const button = dataNode('button', label, className);
+    button.type = 'button';
+    button.dataset.command = name;
+    return button;
+  }
+
+  function calendarTable(titleId) {
+    const table = dataNode('table', '', 'roadmap-calendar');
+    table.setAttribute('aria-labelledby', titleId);
+    table.append(dataNode('colgroup'));
+    const head = table.createTHead();
+    const quarters = head.insertRow();
+    quarters.className = 'roadmap-quarter-row';
+    const activity = dataNode('th', '활동', 'roadmap-activity-heading');
+    activity.rowSpan = 2;
+    activity.scope = 'col';
+    quarters.append(activity);
+    for (let quarter = 1; quarter <= 4; quarter++) {
+      const columns = dataNode('colgroup');
+      columns.span = 3;
+      table.insertBefore(columns, head);
+      const label = dataNode('th', quarter + '분기');
+      label.colSpan = 3;
+      label.scope = 'colgroup';
+      quarters.append(label);
+    }
+    const monthRow = head.insertRow();
+    for (const month of months) {
+      const th = dataNode('th', month + '월');
+      th.scope = 'col';
+      th.dataset.month = month;
+      monthRow.append(th);
+    }
+    return table;
+  }
+
+  function rangeLanes(events) {
+    const ranges = events.filter(event => event.endMonth > event.month)
+      .sort((a, b) => a.month - b.month || a.endMonth - b.endMonth);
+    const lanes = [];
+    for (const event of ranges) {
+      const available = lanes.find(lane => lane.at(-1).endMonth < event.month);
+      if (available) available.push(event);
+      else lanes.push([event]);
+    }
+    return lanes;
+  }
+
+  function calendarViewport(title, table) {
+    const viewport = dataNode('div', '', 'roadmap-viewport');
+    viewport.tabIndex = 0;
+    viewport.setAttribute('role', 'region');
+    viewport.setAttribute('aria-labelledby', title.id);
+    viewport.append(table);
+    return viewport;
+  }
+
+  function renderHistoryDetails(state, undated) {
+    const details = dataNode('div', '', 'roadmap-history-section');
+    if (undated.childElementCount) {
+      const uncertain = dataNode('section', '', 'roadmap-history-section');
+      uncertain.append(dataNode('h2', '연간 및 기타 기록'), undated);
+      details.append(uncertain);
+    }
+    return details;
+  }
+
+  const activityIcons = [[/소통|대화/,'💬'],[/간식/,'🍪'],[/가족/,'🏡'],[/교육|학습/,'📚'],[/행사/,'🎉'],[/회의/,'📅'],[/선물/,'🎁']];
+  function snackIcon(name) { return name.includes('간식') ? '🍪' : ''; }
+
+  function draggableButton(label, name, type, id, className, icon = '') {
+    const button = command('', name, className);
+    button.dataset.dragKind = type;
+    button.dataset.key = id;
+    const title = dataNode('span', label, 'roadmap-item-label');
+    if (icon) {
+      const emoji = dataNode('span', icon, 'roadmap-snack-icon');
+      emoji.setAttribute('aria-hidden', 'true');
+      const contents = dataNode('span');
+      contents.append(emoji, ' ', title);
+      button.append(contents);
+    } else {
+      button.append(title);
+    }
+    return button;
+  }
+
+  function activityButton({id, name}) {
+    const button = draggableButton(name, 'edit-activity', 'activity', id, 'roadmap-activity-button');
+    const icon = activityIcons.find(([pattern]) => pattern.test(name))?.[1] ?? '📌';
+    const emoji = dataNode('span', icon, 'roadmap-activity-icon');
+    emoji.setAttribute('aria-hidden', 'true');
+    button.prepend(emoji);
+    return button;
+  }
+
+  function create(root, {read, save, onAuth}) {
+    const dialog = $('cultureRoadmapEditor'), form = $('cultureRoadmapForm');
+    const input = $('roadmapEditorName'), activitySelect = $('roadmapEditorActivity');
+    const monthSelect = $('roadmapEditorMonth'), positionSelect = $('roadmapEditorPosition');
+    const endMonthSelect = $('roadmapEditorEndMonth');
+    const saveButton = $('roadmapEditorSave'), closeButton = $('roadmapEditorClose');
+    const editorTitle = $('roadmapEditorTitle');
+    const editorActions = $('roadmapEditorActions'), deleteButton = $('roadmapEditorDelete');
+    const deleteHint = $('roadmapEditorDeleteHint'), deleteConfirm = $('roadmapEditorDeleteConfirm');
+    const deletePrompt = $('roadmapEditorDeletePrompt'), deleteCancel = $('roadmapEditorDeleteCancel');
+    const deleteApply = $('roadmapEditorDeleteApply');
+    const errorBox = $('roadmapEditorError');
+    const details = $('roadmapEditorDetails'), detailList = $('roadmapEditorDetailList');
+    let state, status, viewport, toolbar, editing, generation = 0, busy = false, attempt, drag, ignoreClick;
+    let activeYear = 2027, pickingDelete = false, deleteEventCount = null;
+
+    function eventButton(event, activity) {
+      const {id, title, month, endMonth, routine, period} = event;
+      const style = routine ? 'roadmap-routine' : 'roadmap-milestone';
+      const button = draggableButton(title, 'edit-event', 'event', id, 'roadmap-event-button ' + style,
+        snackIcon(activity.name, title));
+      let date = month === null ? (period || '월 미확인') : month + '월';
+      if (endMonth > month) {
+        date += '~' + endMonth + '월';
+        button.classList.add('roadmap-range-card');
+        button.firstElementChild.classList.add('roadmap-range-title');
+      }
+      button.setAttribute('aria-label', activity.name + ' ' + date + ' ' + title);
+      if (month === null) {
+        button.classList.add('roadmap-history-item');
+        button.append(dataNode('small', date, 'roadmap-history-item-meta'));
+      }
+      return button;
+    }
+
+    function buildCalendar(undated) {
+      const table = calendarTable('roadmapMonthTitle');
+      table.setAttribute('aria-describedby', 'roadmapPlanNote');
+      if (undated) table.classList.add('roadmap-history-calendar');
+
+      const eventsByActivity = new Map();
+      for (const event of state.events) {
+        if (!eventsByActivity.has(event.activityId)) eventsByActivity.set(event.activityId, []);
+        eventsByActivity.get(event.activityId).push(event);
+      }
+      for (const activity of state.activities) {
+        const events = eventsByActivity.get(activity.id) ?? [];
+        const lanes = rangeLanes(events);
+        const singles = new Map();
+        for (const event of events) {
+          if (event.month === null || event.endMonth > event.month) continue;
+          if (!singles.has(event.month)) singles.set(event.month, []);
+          singles.get(event.month).push(event);
+        }
+        const hasMonthRow = singles.size > 0 || !lanes.length;
+        const group = table.createTBody();
+        group.dataset.activityId = activity.id;
+        const title = dataNode('th');
+        title.rowSpan = lanes.length + Number(hasMonthRow);
+        title.scope = title.rowSpan > 1 ? 'rowgroup' : 'row';
+        title.append(activityButton(activity));
+        if (undated) {
+          for (const event of events.filter(item => item.month === null)) {
+            const item = dataNode('li');
+            item.append(eventButton(event, activity));
+            undated.append(item);
+          }
+        }
+        for (const lane of lanes) {
+          const row = group.insertRow();
+          row.className = 'roadmap-range-row';
+          row.dataset.activityId = activity.id;
+          const rangesByStart = new Map(lane.map(event => [event.month, event]));
+          for (let month = 1; month <= lastMonth;) {
+            const cell = row.insertCell();
+            cell.dataset.month = month;
+            const event = rangesByStart.get(month);
+            if (event) {
+              cell.colSpan = event.endMonth - event.month + 1;
+              cell.className = 'roadmap-range-cell';
+              cell.append(eventButton(event, activity));
+            }
+            month += cell.colSpan;
+          }
+        }
+        if (hasMonthRow) {
+          const row = group.insertRow();
+          row.className = 'roadmap-month-row';
+          row.dataset.activityId = activity.id;
+          for (const month of months) {
+            const cell = row.insertCell();
+            cell.dataset.month = month;
+            for (const event of singles.get(month) ?? []) cell.append(eventButton(event, activity));
+          }
+        }
+        group.rows[0].prepend(title);
+      }
+      return table;
+    }
+
+    function render() {
+      const scrollLeft = viewport?.scrollLeft ?? 0;
+      const history = activeYear === 2026;
+      const undated = history ? dataNode('ul', '', 'roadmap-history-undated') : null;
+      const title = dataNode('h2', history ? '월별 활동 기록' : '월별 활동 계획', 'roadmap-plan-title');
+      title.id = 'roadmapMonthTitle';
+      toolbar = dataNode('div', '', 'roadmap-toolbar');
+      const undoButton = command('실행 취소', 'undo', 'roadmap-undo');
+      undoButton.disabled = busy || !state.undo;
+      if (state.undo) undoButton.title = state.undo.label + ' 취소';
+      const pickDelete = command('일정 삭제', 'pick-delete', 'roadmap-delete-shortcut');
+      pickDelete.setAttribute('aria-pressed', 'false');
+      pickDelete.disabled = busy || state.events.length === 0;
+      const actions = dataNode('div', '', 'roadmap-toolbar-actions');
+      actions.append(undoButton, pickDelete, command('활동 추가', 'add-activity'),
+        command('일정 추가', 'add-event', 'primary'));
+      const note = dataNode('p', `눌러서 수정 · ${dragHoldMs / 1000}초간 누른 뒤 끌어서 이동`, 'roadmap-plan-note');
+      note.id = 'roadmapPlanNote';
+      const heading = dataNode('div');
+      heading.append(title, note);
+      toolbar.append(heading, actions);
+      viewport = calendarViewport(title, buildCalendar(undated));
+      status = dataNode('p', '', 'roadmap-status');
+      status.setAttribute('role', 'status');
+      status.tabIndex = -1;
+      const board = dataNode('div', '', 'roadmap-board');
+      board.append(toolbar, status, viewport);
+      if (history) {
+        root.replaceChildren(board, renderHistoryDetails(state, undated));
+      } else {
+        root.replaceChildren(board);
+      }
+      viewport.scrollLeft = scrollLeft;
+    }
+
+    function selectOptions(select, choices, preferred) {
+      select.replaceChildren(...choices.map(({value, label}) => new Option(label, value)));
+      if (preferred != null && choices.some(option => String(option.value) === String(preferred))) {
+        select.value = preferred;
+      }
+    }
+
+    function updateEndMonths(preferred) {
+      const start = Number(monthSelect.value);
+      const endMonths = start ? months.filter(month => month > start) : [];
+      selectOptions(endMonthSelect, [{value: '', label: '한 달'},
+        ...endMonths.map(value => ({value, label: value + '월'}))], preferred);
+      endMonthSelect.disabled = !endMonths.length;
+    }
+
+    function editorError(message = '') {
+      errorBox.hidden = !message;
+      errorBox.textContent = message;
+    }
+
+    function showRecordDetails(event) {
+      const fields = [['대상', event?.group], ['상태', event?.status], ['기간', event?.period], ['메모', event?.detail]];
+      detailList.replaceChildren(...fields.flatMap(([label, value]) => value
+        ? [dataNode('dt', label), dataNode('dd', value)]
+        : []));
+      details.open = false;
+      details.hidden = !detailList.childElementCount;
+    }
+
+    function deletionBlock() {
+      if (!editing?.id || !state) return '';
+      if (!editing.isActivity) {
+        return state.events.some(event => event.id === editing.id) ? '' : '이미 삭제된 일정이에요.';
+      }
+      if (!state.activities.some(activity => activity.id === editing.id)) return '이미 삭제된 활동이에요.';
+      if (state.activities.length <= 1) return messageFor.ROADMAP_LAST_ACTIVITY;
+      return '';
+    }
+
+    function updateDeleteControls() {
+      const blocked = deletionBlock();
+      deleteButton.hidden = !editing?.id;
+      deleteButton.textContent = editing?.isActivity ? '활동 삭제' : '일정 삭제';
+      deleteButton.disabled = busy || Boolean(blocked);
+      deleteHint.hidden = !blocked;
+      deleteHint.textContent = blocked;
+      deleteApply.disabled = busy || Boolean(blocked);
+      deleteCancel.disabled = busy;
+    }
+
+    function closeDeleteConfirmation() {
+      deleteEventCount = null;
+      deleteConfirm.hidden = true;
+      editorActions.hidden = false;
+    }
+
+    function open(button) {
+      const type = button.dataset.command;
+      const id = button.dataset.key;
+      const isActivity = type.endsWith('activity');
+      const activity = isActivity ? state.activities.find(row => row.id === id) : undefined;
+      const event = !isActivity ? state.events.find(row => row.id === id) : undefined;
+      editing = {type, id, isActivity, source: button};
+      editorTitle.textContent = (isActivity ? '활동 ' : '일정 ') + (id ? '수정' : '추가');
+      $('roadmapEditorNameLabel').textContent = isActivity ? '활동 이름' : '일정 이름';
+      input.value = activity?.name ?? event?.title ?? '';
+      input.maxLength = isActivity ? 48 : 60;
+      $('roadmapEditorPlacement').hidden = isActivity;
+      $('roadmapEditorPositionField').hidden = !activity;
+      selectOptions(activitySelect, state.activities.map(row => ({value: row.id, label: row.name})), event?.activityId);
+      const monthChoices = months.map(value => ({value, label: value + '월'}));
+      if (activeYear === 2026) monthChoices.unshift({value: '', label: '월 미확인'});
+      selectOptions(monthSelect, monthChoices, event?.month ?? '');
+      updateEndMonths(event?.endMonth);
+      selectOptions(positionSelect, state.activities.map((_, value) => ({value, label: (value + 1) + '번째 행'})),
+        state.activities.indexOf(activity));
+      showRecordDetails(event);
+      closeDeleteConfirmation();
+      setBusy(false);
+      editorError();
+      dialog.showModal();
+      if (activity) editorTitle.focus({preventScroll:true});
+      else input.focus();
+    }
+
+    function setBusy(value) {
+      busy = value;
+      saveButton.disabled = value || Boolean(editing?.stale);
+      closeButton.disabled = value;
+      updateDeleteControls();
+      for (const control of toolbar?.querySelectorAll('button') ?? []) {
+        const unavailable = (control.dataset.command === 'undo' && !state?.undo) ||
+          (control.dataset.command === 'pick-delete' && !state?.events.length);
+        control.disabled = value || unavailable;
+      }
+    }
+
+    function focusAction(action, old) {
+      if (action.type.endsWith('event')) {
+        const event = action.id ? state.events.find(item => item.id === action.id) : state.events.at(-1);
+        const button = [...root.querySelectorAll('[data-command="edit-event"]')].find(node => node.dataset.key === event?.id);
+        if (button) {
+          const ownerCell = button.closest('td');
+          if (!ownerCell) {
+            button.focus();
+            return;
+          }
+          const cell = ownerCell.getBoundingClientRect(), box = viewport.getBoundingClientRect();
+          const left = viewport.querySelector('thead th').getBoundingClientRect().right;
+          if (cell.left < left || cell.width > box.right - left) viewport.scrollLeft += cell.left - left;
+          else if (cell.right > box.right) viewport.scrollLeft += cell.right - box.right;
+          button.focus({preventScroll: true});
+        }
+      } else {
+        const id = action.id ?? state.activities.at(-1)?.id;
+        const button = [...root.querySelectorAll('[data-command="edit-activity"]')].find(node => node.dataset.key === id);
+        button?.focus({preventScroll: true});
+        if (old?.isConnected) old.blur();
+      }
+    }
+
+    async function commit(action) {
+      if (!state || busy) return;
+      const current = generation, year = activeYear;
+      const key = JSON.stringify(action);
+      if (attempt?.key !== key) attempt = {key, id: crypto.randomUUID()};
+      const request = {action, baseRevision: state.revision, requestId: attempt.id};
+      const deleting = action.type.startsWith('delete-');
+      setBusy(true);
+      editorError();
+      status.textContent = deleting ? '삭제 중…' : action.type === 'undo' ? '되돌리는 중…' : '저장 중...';
+      try {
+        const updated = await save(request, year);
+        if (current !== generation) return;
+        const previous = editing?.source;
+        if (dialog.open) dialog.close();
+        state = updated;
+        attempt = null;
+        render();
+        if (action.type === 'undo') {
+          status.textContent = '마지막 변경을 되돌렸어요.';
+          status.focus({preventScroll:true});
+        } else if (deleting) {
+          status.textContent = action.type === 'delete-event' ? '일정을 삭제했어요.' : '활동을 삭제했어요.';
+          status.focus({preventScroll:true});
+        } else {
+          status.textContent = '저장했어요.';
+          focusAction(action, previous);
+        }
+      } catch (error) {
+        if (current !== generation) return;
+        if (['AUTH_REQUIRED', 'ACCESS_DENIED'].includes(error.message)) {
+          onAuth();
+          return;
+        }
+        if (editing && error.message === 'ROADMAP_CONFLICT') editing.stale = true;
+        let message = messageFor[error.message] ?? '저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+        if (action.type === 'undo') {
+          message = error.message === 'ROADMAP_CONFLICT'
+            ? '최신 변경이 달라졌어요. 내용을 확인해 주세요.'
+            : '변경을 되돌리지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+        }
+        if (['ROADMAP_CONFLICT', 'ROADMAP_ACTIVITY_NOT_EMPTY', 'ROADMAP_LAST_ACTIVITY'].includes(error.message)) {
+          try {
+            const latest = await read(year);
+            if (current !== generation) return;
+            if (editing && latest.revision !== state.revision) editing.stale = true;
+            state = latest;
+            render();
+            if (dialog.open && deleting) {
+              showRecordDetails(editing?.isActivity ? null : latest.events.find(item => item.id === editing?.id));
+              closeDeleteConfirmation();
+              editorTitle.focus({preventScroll:true});
+            }
+            if (editing?.stale) {
+              message = deleting
+                ? '다른 곳에서 먼저 수정했어요. 최신 내용으로 삭제를 다시 확인하거나 창을 닫고 편집을 다시 열어 주세요.'
+                : '다른 곳에서 먼저 수정했어요. 작성한 내용을 복사한 뒤 창을 닫고 최신 항목을 다시 열어 주세요.';
+            }
+          } catch (readError) {
+            if (current !== generation) return;
+            if (['AUTH_REQUIRED','ACCESS_DENIED'].includes(readError.message)) return onAuth();
+            if (error.message === 'ROADMAP_CONFLICT') {
+              message = '최신 로드맵을 불러오지 못했어요. 새로고침하고 다시 시도해 주세요.';
+            }
+          }
+        }
+        status.textContent = message;
+        if (dialog.open) editorError(message);
+      } finally {
+        if (current === generation) setBusy(false);
+      }
+    }
+
+    function selectForDeletion(value) {
+      pickingDelete = value;
+      root.toggleAttribute('data-pick-delete', value);
+      const control = toolbar?.querySelector('[data-command="pick-delete"]');
+      control?.setAttribute('aria-pressed', String(value));
+      if (status) status.textContent = value ? '삭제할 일정 카드를 눌러 주세요.' : '';
+    }
+
+    root.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !pickingDelete || dialog.open) return;
+      event.preventDefault();
+      selectForDeletion(false);
+      toolbar.querySelector('[data-command="pick-delete"]')?.focus();
+    });
+    root.addEventListener('click', event => {
+      const button = event.target.closest('button[data-command]');
+      if (!button || !state || busy || (button === ignoreClick?.button && performance.now() < ignoreClick.until)) return;
+      const action = button.dataset.command;
+      if (action === 'pick-delete') {
+        if (state.events.length) selectForDeletion(!pickingDelete);
+        return;
+      }
+      if (pickingDelete) {
+        if (action === 'edit-activity') return;
+        selectForDeletion(false);
+        if (action === 'edit-event') {
+          open(button);
+          askDeleteConfirmation();
+          return;
+        }
+      }
+      if (action === 'undo') {
+        if (state.undo) void commit({type:'undo', id:state.undo.id});
+        return;
+      }
+      open(button);
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!editing || editing.stale || !deleteConfirm.hidden) return;
+      const action = {type: editing.type.replace('edit-', 'update-')};
+      if (editing.id) action.id = editing.id;
+      if (editing.isActivity) {
+        action.name = input.value;
+        if (editing.id) action.position = Number(positionSelect.value);
+      } else {
+        action.title = input.value;
+        action.activityId = activitySelect.value;
+        action.month = monthSelect.value === '' ? null : Number(monthSelect.value);
+        action.endMonth = endMonthSelect.value === '' ? null : Number(endMonthSelect.value);
+      }
+      void commit(action);
+    });
+    function askDeleteConfirmation() {
+      if (busy || !editing?.id || deletionBlock()) return;
+      const entry = (editing.isActivity ? state.activities : state.events).find(item => item.id === editing.id);
+      const quotedName = '‘' + (entry.name ?? entry.title) + '’';
+      if (editing.isActivity) {
+        deleteEventCount = state.events.filter(event => event.activityId === editing.id).length;
+        deletePrompt.textContent = deleteEventCount
+          ? quotedName + ' 활동과 연결된 일정 ' + deleteEventCount + '개를 함께 삭제할까요?'
+          : quotedName + ' 활동을 삭제할까요?';
+      } else {
+        deletePrompt.textContent = quotedName + ' 일정을 삭제할까요?';
+      }
+      editorActions.hidden = true;
+      deleteConfirm.hidden = false;
+      editorError();
+      deleteCancel.focus();
+    }
+    deleteButton.addEventListener('click', askDeleteConfirmation);
+    function cancelDelete() {
+      closeDeleteConfirmation();
+      deleteButton.focus();
+    }
+    deleteCancel.addEventListener('click', cancelDelete);
+    deleteApply.addEventListener('click', () => {
+      if (busy || deleteConfirm.hidden || !editing?.id || deletionBlock()) return;
+      deletePrompt.focus({preventScroll:true});
+      const {id, isActivity} = editing;
+      const action = isActivity ? {type:'delete-activity', id, expectedEventCount:deleteEventCount} : {type:'delete-event', id};
+      void commit(action);
+    });
+    monthSelect.addEventListener('change', () => updateEndMonths(endMonthSelect.value));
+    closeButton.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', event => {
+      if (busy || !deleteConfirm.hidden) event.preventDefault();
+      if (!busy && !deleteConfirm.hidden) cancelDelete();
+    });
+    dialog.addEventListener('close', () => { editing = null; showRecordDetails(null); editorError(); });
+
+    function clearDrop(target) {
+      if (!target) return;
+      target.classList.remove('roadmap-drop', 'roadmap-drop-after', 'roadmap-drop-invalid');
+      target.style.removeProperty('--drop-offset');
+      target.style.removeProperty('--drop-width');
+    }
+
+    function monthAt(cell, x, bounds = cell.getBoundingClientRect()) {
+      const offset = Math.floor((x - bounds.left) * cell.colSpan / bounds.width);
+      return Number(cell.dataset.month) + Math.max(0, Math.min(cell.colSpan - 1, offset));
+    }
+
+    function updateDrop() {
+      const {x, y, type, ghost} = drag;
+      ghost.style.transform = 'translate(' + (x + 12) + 'px,' + (y + 12) + 'px)';
+      const hit = document.elementFromPoint(x, y);
+      const event = type === 'event';
+      const element = event ? hit?.closest('td[data-month]') : hit?.closest('tbody[data-activity-id]');
+      const drop = element && viewport.contains(element) ? element : null;
+      const bounds = drop?.getBoundingClientRect();
+      const hoveredMonth = event && drop ? monthAt(drop, x, bounds) : null;
+      const month = hoveredMonth === null ? null : hoveredMonth - drag.grabOffset;
+      const after = !event && drop ? y > (bounds.top + bounds.bottom) / 2 : false;
+      if (drop === drag.target && month === drag.month && after === drag.after) return;
+      clearDrop(drag.target);
+      drag.target = drop;
+      drag.month = month;
+      drag.after = after;
+      if (drop) {
+        if (event && drop.colSpan > 1) {
+          const offset = hoveredMonth - Number(drop.dataset.month);
+          drop.style.setProperty('--drop-offset', offset * 100 / drop.colSpan + '%');
+          drop.style.setProperty('--drop-width', 100 / drop.colSpan + '%');
+        }
+        if (month !== null && (month < 1 || month + drag.duration > lastMonth)) drop.classList.add('roadmap-drop-invalid');
+        else drop.classList.add(after ? 'roadmap-drop-after' : 'roadmap-drop');
+      }
+    }
+
+    function trackEdges() {
+      if (!drag?.ghost) return;
+      const box = viewport.getBoundingClientRect();
+      const {type, x, y} = drag;
+      if (type === 'event' && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
+        const firstMonthEdge = viewport.querySelector('thead th').getBoundingClientRect().right;
+        if (x > box.right - 28) viewport.scrollLeft += 14;
+        else if (x < firstMonthEdge) viewport.scrollLeft -= 14;
+      }
+      if (y > window.innerHeight - 72) window.scrollBy(0, 12);
+      else if (y < 65) window.scrollBy(0, -12);
+      updateDrop();
+      drag.frame = requestAnimationFrame(trackEdges);
+    }
+
+    function endDrag(complete) {
+      const active = drag;
+      drag = null;
+      if (!active) return;
+      clearTimeout(active.holdTimer);
+      active.button.classList.remove('roadmap-drag-ready');
+      if (active.button.hasPointerCapture(active.pointer)) active.button.releasePointerCapture(active.pointer);
+      if (active.armed || active.movedEarly) {
+        ignoreClick = {button: active.button, until: performance.now() + 400};
+      }
+      if (!active.ghost) return;
+      cancelAnimationFrame(active.frame);
+      active.ghost.remove();
+      active.button.classList.remove('roadmap-dragging');
+      clearDrop(active.target);
+      if (!complete || !active.target || !state) return;
+      if (active.type === 'event') {
+        const event = state.events.find(item => item.id === active.id);
+        const activityId = active.target.closest('tbody').dataset.activityId;
+        const month = active.month;
+        const endMonth = active.duration ? month + active.duration : null;
+        if (month < 1) {
+          status.textContent = '기간이 1월보다 앞서요. 더 뒤의 월로 옮겨 주세요.';
+          return;
+        }
+        if (endMonth > lastMonth) {
+          status.textContent = '기간이 12월을 넘어요. 더 앞선 월로 옮겨 주세요.';
+          return;
+        }
+        if (event && (event.activityId !== activityId || event.month !== month)) {
+          void commit({type: 'update-event', id: event.id, title: event.title, activityId, month, endMonth});
+        }
+      } else {
+        const start = state.activities.findIndex(row => row.id === active.id);
+        const target = state.activities.findIndex(row => row.id === active.target.dataset.activityId);
+        const insertion = target + Number(active.after);
+        const position = insertion - Number(insertion > start);
+        if (start >= 0 && target >= 0 && position !== start) {
+          void commit({type: 'update-activity', id: active.id, name: state.activities[start].name, position});
+        }
+      }
+    }
+
+    root.addEventListener('pointerdown', event => {
+      const button = event.target.closest('[data-drag-kind]');
+      if (!state || busy || pickingDelete || drag || !button || !event.isPrimary || event.button !== 0) return;
+      const {dragKind: type, key: id} = button.dataset;
+      ignoreClick = undefined;
+      button.setPointerCapture(event.pointerId);
+      const card = type === 'event' ? state.events.find(item => item.id === id) : null;
+      const duration = card?.endMonth > card?.month ? card.endMonth - card.month : 0;
+      const sourceCell = button.closest('td[data-month]');
+      const grabOffset = duration && sourceCell ? monthAt(sourceCell, event.clientX) - card.month : 0;
+      const active = {button, id, type, duration, grabOffset,
+        startX: event.clientX, startY: event.clientY, pointer: event.pointerId};
+      drag = active;
+      active.holdTimer = setTimeout(() => {
+        active.armed = true;
+        button.classList.add('roadmap-drag-ready');
+      }, dragHoldMs);
+    });
+    root.addEventListener('pointermove', event => {
+      if (!drag || drag.pointer !== event.pointerId) return;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (!drag.ghost) {
+        if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 8) return;
+        if (!drag.armed) {
+          clearTimeout(drag.holdTimer);
+          drag.movedEarly = true;
+          return;
+        }
+        drag.ghost = dataNode('div', drag.button.querySelector('.roadmap-item-label').textContent, 'roadmap-drag-preview');
+        drag.ghost.setAttribute('aria-hidden', 'true');
+        document.body.append(drag.ghost);
+        drag.button.classList.add('roadmap-dragging');
+        drag.frame = requestAnimationFrame(trackEdges);
+      }
+      if (event.cancelable) event.preventDefault();
+      updateDrop();
+    });
+    root.addEventListener('pointerup', event => {
+      if (drag?.pointer !== event.pointerId) return;
+      if (drag.ghost) {
+        drag.x = event.clientX;
+        drag.y = event.clientY;
+        updateDrop();
+      }
+      endDrag(true);
+    });
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      root.addEventListener(type, event => { if (drag?.pointer === event.pointerId) endDrag(false); });
+    }
+    root.addEventListener('contextmenu', event => {
+      if (drag?.button.contains(event.target)) event.preventDefault();
+    });
+
+    return {
+      locked() { return busy || !!drag || dialog.open; },
+      show(value, year = 2027) {
+        activeYear = year;
+        state = value;
+        render();
+      },
+      clear() {
+        generation += 1;
+        endDrag(false);
+        selectForDeletion(false);
+        if (dialog.open) dialog.close();
+        setBusy(false);
+        state = viewport = toolbar = editing = attempt = undefined;
+        input.value = '';
+        activitySelect.replaceChildren();
+        positionSelect.replaceChildren();
+        deletePrompt.textContent = '';
+        showRecordDetails(null);
+        root.replaceChildren();
+      },
+    };
+  }
+
+  window.CultureRoadmap = {create};
+}());
