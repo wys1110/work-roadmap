@@ -7,15 +7,15 @@
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://ljutcgmgtqfkwkxdbiyb.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Work Roadmap</title>
-  <link rel="stylesheet" href="./board.css?v=2">
-  <link rel="stylesheet" href="./work.css?v=2">
-  <script defer src="./editor.js?v=2"></script>
-  <script defer src="./work.js?v=2"></script>
+  <link rel="stylesheet" href="./board.css?v=3">
+  <link rel="stylesheet" href="./work.css?v=3">
+  <script defer src="./editor.js?v=3"></script>
+  <script defer src="./work.js?v=3"></script>
 </head>
 <body>
   <header><div class="bar">
     <a class="brand" href="#2027"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#2458d3"/><path d="M8 9h9m-5 7h12M8 23h7" fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round"/></svg>Work Roadmap</a>
-    <nav id="tabs" hidden aria-label="메뉴"><a href="#2027" id="home">로드맵</a><a href="#tasks" id="tasks">업무 정리</a></nav>
+    <nav id="tabs" hidden aria-label="메뉴"><a href="#2027" id="home">로드맵</a><a href="#tasks" id="tasks">업무 정리</a><a href="#ideas" id="ideas">아이디어</a><a href="#prompts" id="prompts">설문 문항</a></nav>
     <button type="button" id="logout" hidden>로그아웃</button>
   </div></header>
   <main>
@@ -35,14 +35,16 @@
         <button type="button" id="reload">새로고침</button></div>
       </div>
       <p id="notice" role="status" hidden></p>
+      <div id="metrics" hidden></div>
       <div id="planPage"></div>
       <div id="list" hidden></div>
+      <div id="library" hidden></div>
     </section>
   </main>
   <dialog id="planEditor" lang="ko" aria-labelledby="roadmapEditorTitle">
  <form id="planForm">
   <div class="dialog-top"><h2 id="roadmapEditorTitle" tabindex="-1">일정 추가</h2><button id="roadmapEditorClose" type="button">닫기</button></div>
-  <label class="roadmap-editor-field"><span id="roadmapEditorNameLabel">일정 이름</span><input id="roadmapEditorName" required maxlength="60" autocomplete="off"></label>
+  <label class="roadmap-editor-field"><span id="roadmapEditorNameLabel">일정 이름</span><small class="name-guide">공개 가능한 제목만 입력하세요. 이름·연락처·장소·금액은 제외하세요.</small><input id="roadmapEditorName" required maxlength="60" autocomplete="off"></label>
   <div id="roadmapEditorPlacement" class="roadmap-editor-pair">
    <label class="roadmap-editor-field"><span id="roadmapEditorActivityLabel">활동</span><select id="roadmapEditorActivity" aria-labelledby="roadmapEditorActivityLabel"></select></label>
    <label class="roadmap-editor-field"><span id="roadmapEditorMonthLabel">시작 월</span><select id="roadmapEditorMonth" aria-labelledby="roadmapEditorMonthLabel"></select></label>

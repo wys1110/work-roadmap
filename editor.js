@@ -12,6 +12,7 @@
     return node;
   };
   const messageFor = {
+    PRIVATE_LABEL: '공개 가능한 짧은 제목만 입력해 주세요.',
     ROADMAP_DUPLICATE: '같은 이름의 활동이 이미 있어요.',
     INVALID_ROADMAP: '활동 이름과 일정 위치를 확인해 주세요.',
     ROADMAP_LIMIT: '저장 가능한 활동 또는 일정 수를 넘었습니다.',
