@@ -39,7 +39,7 @@
   color: var(--ink);
   background: var(--bg);
 }
-#cultureRoadmapPage {
+#planPage {
  --roadmap-divider:#edf0f4;
  --roadmap-quarter-line:#d8e1ec;
  --roadmap-header:#eef3f9;
@@ -211,7 +211,7 @@
  -webkit-user-select:none;
  user-select:none;
 }
-.roadmap-snack-icon {
+.roadmap-item-icon {
  font-size:.875em;
  line-height:1.5;
 }
@@ -248,7 +248,7 @@
 .roadmap-event-button .roadmap-item-label { font-weight:700; }
 .roadmap-calendar .roadmap-milestone:hover,.roadmap-history-item.roadmap-milestone:hover { background:#ffedda; border-color:#ac7044; }
 .roadmap-calendar .roadmap-routine:hover,.roadmap-history-item.roadmap-routine:hover { background:#e1edff; border-color:#718fb7; }
-#cultureRoadmapPage [data-pick-delete] .roadmap-event-button:is(:hover,:focus-visible) { border-color:var(--danger); outline-color:var(--danger); }
+#planPage [data-pick-delete] .roadmap-event-button:is(:hover,:focus-visible) { border-color:var(--danger); outline-color:var(--danger); }
 .roadmap-calendar .roadmap-drag-ready,.roadmap-history-item.roadmap-drag-ready {
  outline:2px solid var(--action);
  outline-offset:1px;
@@ -284,7 +284,7 @@
  font-size:.8125rem;
  pointer-events:none;
 }
-#cultureRoadmapEditor {
+#planEditor {
  width:min(440px, calc(100% - 28px));
  max-height:calc(100% - 32px);
  padding:18px;
@@ -293,10 +293,10 @@
  background:var(--paper);
  color:var(--ink);
 }
-#cultureRoadmapEditor::backdrop { background:rgb(25 31 40 / 40%); }
-#cultureRoadmapForm { display:grid; gap:12px; }
-#cultureRoadmapForm .dialog-top { align-items:center; }
-#cultureRoadmapForm .dialog-top h2 { font-size:1.2rem; }
+#planEditor::backdrop { background:rgb(25 31 40 / 40%); }
+#planForm { display:grid; gap:12px; }
+#planForm .dialog-top { align-items:center; }
+#planForm .dialog-top h2 { font-size:1.2rem; }
 .roadmap-editor-pair { display:grid; grid-template-columns:minmax(0,1fr) repeat(2,minmax(80px,22%)); gap:9px; }
 .roadmap-editor-field { display:grid; gap:4px; font-size:.875rem; font-weight:650; }
 .roadmap-editor-field :is(input,select) {
@@ -332,7 +332,7 @@
 .roadmap-editor-error { color:var(--danger); margin:0; font-size:.875rem; }
 .roadmap-follow-up { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px; }
 @media(max-width:600px) {
- #cultureRoadmapPage { --roadmap-activity-width:110px; }
+ #planPage { --roadmap-activity-width:110px; }
  .roadmap-page .page-heading { flex-wrap:wrap; gap:10px; margin-bottom:12px; }
  .roadmap-page .page-actions { justify-content:flex-start; }
  .roadmap-direction { padding-inline:12px; }

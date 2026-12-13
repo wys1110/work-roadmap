@@ -88,16 +88,13 @@
     return details;
   }
 
-  const activityIcons = [[/소통|대화/,'💬'],[/간식/,'🍪'],[/가족/,'🏡'],[/교육|학습/,'📚'],[/행사/,'🎉'],[/회의/,'📅'],[/선물/,'🎁']];
-  function snackIcon(name) { return name.includes('간식') ? '🍪' : ''; }
-
   function draggableButton(label, name, type, id, className, icon = '') {
     const button = command('', name, className);
     button.dataset.dragKind = type;
     button.dataset.key = id;
     const title = dataNode('span', label, 'roadmap-item-label');
     if (icon) {
-      const emoji = dataNode('span', icon, 'roadmap-snack-icon');
+      const emoji = dataNode('span', icon, 'roadmap-item-icon');
       emoji.setAttribute('aria-hidden', 'true');
       const contents = dataNode('span');
       contents.append(emoji, ' ', title);
@@ -108,9 +105,8 @@
     return button;
   }
 
-  function activityButton({id, name}) {
+  function activityButton({id, name, icon = ''}) {
     const button = draggableButton(name, 'edit-activity', 'activity', id, 'roadmap-activity-button');
-    const icon = activityIcons.find(([pattern]) => pattern.test(name))?.[1] ?? '📌';
     const emoji = dataNode('span', icon, 'roadmap-activity-icon');
     emoji.setAttribute('aria-hidden', 'true');
     button.prepend(emoji);
@@ -118,7 +114,7 @@
   }
 
   function create(root, {read, save, onAuth}) {
-    const dialog = $('cultureRoadmapEditor'), form = $('cultureRoadmapForm');
+    const dialog = $('planEditor'), form = $('planForm');
     const input = $('roadmapEditorName'), activitySelect = $('roadmapEditorActivity');
     const monthSelect = $('roadmapEditorMonth'), positionSelect = $('roadmapEditorPosition');
     const endMonthSelect = $('roadmapEditorEndMonth');
@@ -137,7 +133,7 @@
       const {id, title, month, endMonth, routine, period} = event;
       const style = routine ? 'roadmap-routine' : 'roadmap-milestone';
       const button = draggableButton(title, 'edit-event', 'event', id, 'roadmap-event-button ' + style,
-        snackIcon(activity.name, title));
+        activity.itemIcon);
       let date = month === null ? (period || '월 미확인') : month + '월';
       if (endMonth > month) {
         date += '~' + endMonth + '월';
@@ -712,5 +708,5 @@
     };
   }
 
-  window.CultureRoadmap = {create};
+  window.PlanBoard = {create};
 }());

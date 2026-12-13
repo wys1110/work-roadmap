@@ -7,10 +7,10 @@
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://ljutcgmgtqfkwkxdbiyb.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Work Roadmap</title>
-  <link rel="stylesheet" href="./board.css">
-  <link rel="stylesheet" href="./work.css">
-  <script defer src="./editor.js"></script>
-  <script defer src="./work.js"></script>
+  <link rel="stylesheet" href="./board.css?v=2">
+  <link rel="stylesheet" href="./work.css?v=2">
+  <script defer src="./editor.js?v=2"></script>
+  <script defer src="./work.js?v=2"></script>
 </head>
 <body>
   <header><div class="bar">
@@ -35,12 +35,12 @@
         <button type="button" id="reload">새로고침</button></div>
       </div>
       <p id="notice" role="status" hidden></p>
-      <div id="cultureRoadmapPage"></div>
+      <div id="planPage"></div>
       <div id="list" hidden></div>
     </section>
   </main>
-  <dialog id="cultureRoadmapEditor" lang="ko" aria-labelledby="roadmapEditorTitle">
- <form id="cultureRoadmapForm">
+  <dialog id="planEditor" lang="ko" aria-labelledby="roadmapEditorTitle">
+ <form id="planForm">
   <div class="dialog-top"><h2 id="roadmapEditorTitle" tabindex="-1">일정 추가</h2><button id="roadmapEditorClose" type="button">닫기</button></div>
   <label class="roadmap-editor-field"><span id="roadmapEditorNameLabel">일정 이름</span><input id="roadmapEditorName" required maxlength="60" autocomplete="off"></label>
   <div id="roadmapEditorPlacement" class="roadmap-editor-pair">

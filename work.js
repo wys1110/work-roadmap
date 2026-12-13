@@ -5,10 +5,10 @@
   const api=project+'/functions/v1/work-roadmap-api';
   const $=id=>document.getElementById(id);
   const challengeKey='work-roadmap.pkce.v1';
-  const hint=$('hint'), login=$('login'), list=$('list'), board=$('cultureRoadmapPage');
+  const hint=$('hint'), login=$('login'), list=$('list'), board=$('planPage');
   let session, timer, generation=0, year=2027, showingList=false, lastRevision=0, saving=false, refreshQueued=false;
   let loadedAt=0;
-  const editor=window.CultureRoadmap.create(board,{read,save,onAuth:()=>lock('로그인 시간이 끝났습니다. 다시 로그인해 주세요.')});
+  const editor=window.PlanBoard.create(board,{read,save,onAuth:()=>lock('로그인 시간이 끝났습니다. 다시 로그인해 주세요.')});
   const base64=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('/','_').replaceAll('+','-').replaceAll('=','');
   function route(hash) {
     if (hash.startsWith('#2026')) year=2026;

@@ -46,8 +46,8 @@ h1{color:#20334d;line-height:1.3;letter-spacing:-.055em;font-size:clamp(1.55rem,
 #list th:nth-child(2){width:31%}
 #list tr:last-child td{border:0}
 #list p{padding:20px}
-#cultureRoadmapPage .roadmap-status,#cultureRoadmapPage .roadmap-plan-note{font-size:.875rem}
-#cultureRoadmapPage .roadmap-history-section:empty{display:none}
+#planPage .roadmap-status,#planPage .roadmap-plan-note{font-size:.875rem}
+#planPage .roadmap-history-section:empty{display:none}
 @media(max-width:600px){
  .bar{gap:4px 8px}
  #tabs{order:3;width:100%}
