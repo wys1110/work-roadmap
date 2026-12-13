@@ -5,6 +5,10 @@
   const api=project+'/functions/v1/work-roadmap-api';
   const $=id=>document.getElementById(id);
   const challengeKey='work-roadmap.pkce.v1';
+  const resumeKey='work-roadmap.reload.v1';
+  const maxAge=3600000;
+  const expired='로그인 시간이 끝났습니다. 다시 로그인해 주세요.';
+  let expiresAt=0, historyKey=null;
   const hint=$('hint'), login=$('login'), list=$('list'), board=$('planPage');
   let session, timer, generation=0, year=2027, page='home', lastRevision=0, saving=false, refreshQueued=false;
   let loadedAt=0;
@@ -30,8 +34,45 @@
       else el.removeAttribute('aria-current');
     }
   }
-  function lock(message){
+  // Keep the encrypted envelope separate from its per-login key. Neither
+  // browser location by itself contains a usable credential or board data.
+  function forgetResume(){
+    historyKey=null;
+    try {sessionStorage.removeItem(resumeKey);}catch{}
+    try {if(history.state?.roadmapKey)history.replaceState(null,'');}catch{}
+  }
+  function bindHistory(){
+    if(!historyKey || history.state?.roadmapKey===historyKey)return;
+    try {history.replaceState({roadmapKey:historyKey},'');}catch{forgetResume();}
+  }
+  const toBytes=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+  const encode=bytes=>btoa(String.fromCharCode(...bytes));
+  async function remember(credential,until,seq){
+    const raw=crypto.getRandomValues(new Uint8Array(32));
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt']);
+    const plain=new TextEncoder().encode(JSON.stringify({credential,until}));
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain);
+    if(seq!==generation)return;
+    sessionStorage.setItem(resumeKey,encode(iv)+encode(new Uint8Array(data)));
+    historyKey=encode(raw);
+    bindHistory();
+  }
+  async function recalled(){
+    const nav=performance.getEntriesByType?.('navigation')?.[0];
+    if(nav?nav.type!=='reload':performance.navigation?.type!==1)return;
+    const raw=history.state?.roadmapKey, saved=sessionStorage.getItem(resumeKey);
+    if(!raw || !saved || saved.length>20000)return;
+    const key=await crypto.subtle.importKey('raw',toBytes(raw),'AES-GCM',false,['decrypt']);
+    const iv=toBytes(saved.slice(0,16));
+    const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,toBytes(saved.slice(16)));
+    return {...JSON.parse(new TextDecoder().decode(bytes)),raw};
+  }
+  function lock(message,keepResume=false){
     clearTimeout(timer);
+    if(!keepResume)forgetResume();
+    expiresAt=0;
+    historyKey=null;
     ++generation;
     session=null;
     refreshQueued=false;
@@ -49,11 +90,13 @@
     if(credential) headers.Authorization='Bearer '+credential;
     const result=await fetch(api,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',
       cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(20000)});
+    if(result.status===401 || result.status===403)throw Error(result.status===401?'AUTH_REQUIRED':'ACCESS_DENIED');
     const value=await result.json();
     if(!result.ok||value.error) throw Error(value.error||'REQUEST_FAILED');
     return value;
   }
   async function signIn() {
+    forgetResume();
     login.disabled=true;
     try {
       hint.textContent='로그인 서버에 연결하고 있습니다.';
@@ -335,6 +378,7 @@
   function notice(message=''){$('notice').textContent=message;$('notice').hidden=!message;}
   async function load(reset){
     if(!session)return;
+    if(Date.now()>=expiresAt)return lock(expired);
     if(saving){refreshQueued=true;return;}
     if(!reset&&(editor.locked()||editing))return;
     refreshQueued=false;
@@ -351,6 +395,9 @@
     try {
       const data=await (page==='ideas'||page==='prompts'?post({operation:'library',year}):read(year));
       if(seq!==generation || !session || data.revision<lastRevision || editor.locked() || editing)return;
+      if(Date.now()>=expiresAt)return lock(expired);
+      $('gate').hidden=true;
+      for(const id of ['tabs','workspace','logout']) $(id).hidden=false;
       notice();
       if(page==='tasks'||page==='home'){
         metrics(data);
@@ -362,14 +409,34 @@
     } catch(e){
       if(seq!==generation)return;
       if(['AUTH_REQUIRED','ACCESS_DENIED'].includes(e.message))lock('로그인이 만료됐습니다. 다시 로그인해 주세요.');
+      else if(!$('gate').hidden)lock('연결을 확인한 뒤 새로고침하거나 다시 로그인해 주세요.',true);
       else notice('최신 내용을 가져오지 못했습니다. 네트워크를 확인하고 새로고침해 주세요.');
     } finally { if(seq===generation) $('reload').disabled=false; }
   }
+  function enter(credential,until){
+    const remaining=until-Date.now();
+    if(typeof credential!=='string'||!credential||!Number.isSafeInteger(until)||remaining<=0||remaining>maxAge)return lock(expired);
+    session=credential;
+    expiresAt=until;
+    timer=setTimeout(()=>lock(expired),remaining);
+    return load(true);
+  }
   async function start(){
     if(window.top!==window.self || window.opener) {hint.textContent='주소를 새 탭에서 직접 열어 주세요.';return;}
+    const seq=generation;
     const query=new URLSearchParams(location.search);
     const code=query.get('code');
-    if(!code && !location.search && !location.hash.includes('=')){login.disabled=false;return;}
+    if(!code && !location.search && !location.hash.includes('=')){
+      let previous;
+      try{previous=await recalled();}catch{}
+      if(seq!==generation)return;
+      if(!previous){forgetResume();login.disabled=false;return;}
+      hint.textContent='로그인 상태를 확인하고 있습니다.';
+      historyKey=previous.raw;
+      bindHistory();
+      return enter(previous.credential,previous.until);
+    }
+    forgetResume();
     history.replaceState(null,'',location.pathname);
     let pending;
     try{
@@ -380,13 +447,12 @@
     hint.textContent='접근 권한을 확인하고 있습니다.';
     try{
       const result=await post({operation:'login',verifier:pending.verifier,code});
-      if(!result.session || !result.ttl)throw Error('AUTH_REQUIRED');
-      session=result.session;
-      timer=setTimeout(()=>lock('로그인 시간이 끝났습니다. 다시 로그인해 주세요.'),result.ttl);
+      if(seq!==generation)return;
+      if(!result.session || !Number.isSafeInteger(result.ttl) || result.ttl<=0)throw Error('AUTH_REQUIRED');
+      const until=Date.now()+Math.min(maxAge,result.ttl);
       history.replaceState(null,'',location.pathname+(/^#(202[67](-(tasks|ideas|prompts))?|tasks|ideas|prompts)$/.test(pending.hash)?pending.hash:'#2027'));
-      $('gate').hidden=true;
-      for(const id of ['tabs','workspace','logout']) $(id).hidden=false;
-      await load(true);
+      try{await remember(result.session,until,seq);}catch{forgetResume();}
+      if(seq===generation)await enter(result.session,until);
     }catch(e){
       lock(e.message==='ACCESS_DENIED'?'접근 권한이 없는 계정입니다.':e.message==='AUTH_REQUIRED'?'로그인이 만료됐습니다. 다시 로그인해 주세요.':'인증 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요.');
     }
@@ -401,9 +467,9 @@
     if(credential) post({operation:'logout'},credential).catch(()=>{});
   };
   $('reload').onclick=()=>load(false);
-  window.addEventListener('hashchange',()=>{if(saving){refreshQueued=true;return;}load(true);});
-  window.addEventListener('focus',()=>{if(saving||Date.now()-loadedAt>5000)load(false);});
-  window.addEventListener('pagehide',()=>{if(session)lock('다시 로그인해 주세요.');});
+  window.addEventListener('hashchange',()=>{bindHistory();if(saving){refreshQueued=true;return;}load(true);});
+  window.addEventListener('focus',()=>{if(session&&Date.now()>=expiresAt)return lock(expired);if(saving||Date.now()-loadedAt>5000)load(false);});
+  window.addEventListener('pagehide',()=>{lock('다시 로그인해 주세요.',true);});
   window.addEventListener('pageshow',e=>{if(e.persisted)lock('다시 로그인해 주세요.');});
   start();
 })();
