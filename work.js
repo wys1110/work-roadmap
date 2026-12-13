@@ -36,7 +36,7 @@
     session=null;
     refreshQueued=false;
     lastRevision=0;
-    editor.clear();
+    editor.clear();clearEntry();
     list.replaceChildren(); $('library').replaceChildren(); $('metrics').replaceChildren();
     $('notice').textContent='';
     for(const id of ['tabs','workspace','logout']) $(id).hidden=true;
@@ -74,9 +74,102 @@
     if(cls)el.className=cls;
     return el;
   }
+  const entryDialog=$('entryDialog'),fields=$('entryFields'),entryError=$('entryError');
+  let editing=null;
+  const makeButton=(text,cls,run)=>{
+    const b=element('button',text,cls);
+    b.type='button';b.onclick=run;return b;
+  };
+  function scheduleButton(data,item){
+    const button=makeButton(item?'일정 수정':'일정 추가',item?'subtle':'primary',()=>{
+      if(!saving)editor.editFromList(data,year,button);
+    });
+    button.dataset.command=item?'edit-event':'add-event';
+    if(item)button.dataset.key=item.id;
+    return button;
+  }
+  const types={
+    steps:{title:'체크 항목',fields:[['항목 이름',90]]},
+    ideas:{title:'아이디어',fields:[['제목',70],['내용',500],['소요 시간',32,'시간 미정']]},
+    prompts:{title:'설문 문항',fields:[['구분',32,'일반'],['질문',240],['응답 형식 또는 선택지',300,'자유 응답']]}
+  };
+  function entryBusy(value){
+    for(const el of $('entryForm').elements)el.disabled=value;
+    $('entrySave').textContent=value?'저장 중…':'저장';
+  }
+  function clearEntry(){
+    if(entryDialog.open)entryDialog.close();
+    editing=null;fields.replaceChildren();$('entryContext').textContent='';
+    entryError.textContent='';entryError.hidden=true;
+  }
+  function dismissEntry(){
+    if(saving)return;
+    const refresh=editing?.reload;
+    clearEntry();
+    if(refresh&&session)void load(false);
+  }
+  $('entryClose').onclick=$('entryCancel').onclick=dismissEntry;
+  entryDialog.oncancel=e=>{e.preventDefault();dismissEntry();};
+  function editEntry(data,item,index=-1){
+    if(saving||!session||editing)return;
+    const kind=item?'steps':page, def=types[kind];
+    const values=index<0?[]:item?[item.steps[index]]:data.kit[kind][index];
+    editing={kind,item,index,data};
+    $('entryTitle').textContent=def.title+(index<0?' 추가':' 수정');
+    $('entryContext').textContent=item?item.title+' · 이 일정에만 적용됩니다.':'모든 연도에 함께 적용됩니다.';
+    for(const [i,[name,max,initial]] of def.fields.entries()){
+      const label=element('label',null,'roadmap-editor-field');
+      const input=element(max>120?'textarea':'input');
+      input.value=values[i]??initial??'';input.required=true;input.maxLength=max;
+      input.id='entry-field-'+i;input.spellcheck=false;
+      if(max>120)input.rows=i===1?4:2;
+      label.append(element('span',name),input);fields.append(label);
+    }
+    entryBusy(false);entryDialog.showModal();
+    $(kind==='prompts'?'entry-field-1':'entry-field-0').focus();
+  }
+  $('entryForm').onsubmit=async e=>{
+    e.preventDefault();
+    if(!editing||saving||editing.stale||!session)return;
+    const {data,item,index,kind}=editing;
+    const value=[...fields.querySelectorAll('input,textarea')].map(el=>el.value.trim());
+    if(value.some(v=>!v)){entryError.textContent='빈 칸을 채워 주세요.';entryError.hidden=false;return;}
+    const key=JSON.stringify(value);
+    if(editing.key!==key){editing.key=key;editing.token=crypto.randomUUID();}
+    const request={kind,index,value,requestId:editing.token,seq:item?item.seq:data.kit.seq};
+    if(item){request.id=item.id;request.baseRevision=data.revision;}
+    const seq=++generation,hash=location.hash;
+    saving=true;entryBusy(true);$('reload').disabled=true;entryError.hidden=true;
+    try{
+      const result=await post({operation:'edit',year,request});
+      if(!session||seq!==generation||hash!==location.hash)return;
+      clearEntry();
+      if(item){metrics(result);renderList(result);lastRevision=result.revision;}
+      else renderLibrary(result);
+      notice('');
+      const pos=index<0?(item?result.events.find(x=>x.id===item.id)?.steps.length:result.kit[kind].length)-1:index;
+      const target=$(item?'edit-'+item.id+'-'+pos:'card-'+kind+'-'+pos);
+      if(target){target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});}
+    }catch(err){
+      if(!session||seq!==generation||!editing)return;
+      if(['AUTH_REQUIRED','ACCESS_DENIED'].includes(err.message))return lock('다시 로그인해 주세요.');
+      editing.stale=err.message==='ROADMAP_CONFLICT';
+      editing.reload=editing.stale||err.message==='STORE_UNAVAILABLE'||!['INVALID_ROADMAP','ROADMAP_LIMIT','PRIVATE_LABEL'].includes(err.message);
+      entryError.textContent=editing.stale?'다른 화면의 변경이 먼저 저장됐습니다. 입력 내용을 복사한 뒤 닫으면 최신 내용을 불러옵니다.':
+        err.message==='PRIVATE_LABEL'?'개인정보나 내부 정보가 없는 표현으로 바꿔 주세요.':
+        err.message==='ROADMAP_LIMIT'?'한 일정에 체크 항목을 30개까지 추가할 수 있습니다.':
+        err.message==='INVALID_ROADMAP'?'입력한 내용을 확인해 주세요.':'저장 여부를 확인하지 못했습니다. 다시 시도해 주세요.';
+      entryError.hidden=false;
+    }finally{
+      saving=false;entryBusy(false);$('reload').disabled=false;
+      if(editing?.stale)$('entrySave').disabled=true;
+      if(session&&hash!==location.hash)void load(true);
+      else if(session&&refreshQueued&&!editing)void load(false);
+    }
+  };
   const completed=e=>e.mask.toString(2).split('1').length-1;
   function metrics(data){
-    const counts=$('metrics'), total=data.events.length*data.kit.steps.length;
+    const counts=$('metrics'), total=data.events.reduce((sum,e)=>sum+e.steps.length,0);
     const done=data.events.reduce((sum,e)=>sum+completed(e),0);
     const pct=total?Math.round(done*1000/total)/10:0;
     const group=(title,value)=>{
@@ -111,7 +204,9 @@
     const months=select('fMonth','모든 월',Array.from({length:12},(_,i)=>[i+1,(i+1)+'월']));
     const categories=select('fGroup','모든 활동',data.activities.map(a=>[a.id,a.name+' ('+data.events.filter(e=>e.activityId===a.id).length+')']));
     const count=element('span');count.setAttribute('aria-live','polite');
-    choices.append(title,count,months,categories);
+    const filters=element('div',null,'list-filters');filters.append(months,categories);
+    const label=element('div',null,'list-title');label.append(title,count);
+    choices.append(label,filters,scheduleButton(data));
     function draw(){
       body.replaceChildren();
       const items=data.events.filter(e=>(!categories.value||categories.value===e.activityId)&&(!months.value||
@@ -126,15 +221,20 @@
         namesBlock.append(element('small',names.get(item.activityId)),element('strong',item.title));
         const number=completed(item);
         summary.append(element('span',period(item),'period'),namesBlock,
-          element('span',number+' / '+data.kit.steps.length,'badge'+(number===data.kit.steps.length?' complete':'')));
+          element('span',number+' / '+item.steps.length,'badge'+(number===item.steps.length?' complete':'')));
         const steps=element('div',null,'steps');
-        for(const [i,label] of data.kit.steps.entries()){
+        for(const [i,label] of item.steps.entries()){
           const box=element('input');box.type='checkbox';box.id='step-'+item.id+'-'+i;
           box.checked=!!(item.mask&(1<<i));
           box.onchange=()=>updateCheck(item,data,i,box);
-          const row=element('label');row.append(box,element('span',label));steps.append(row);
+          const row=element('label');row.append(box,element('span',label));
+          const edit=makeButton('수정','edit-step',()=>editEntry(data,item,i));
+          edit.id='edit-'+item.id+'-'+i;edit.setAttribute('aria-label',label+' 수정');
+          const line=element('div',null,'step-line');line.append(row,edit);steps.append(line);
         }
-        details.append(summary,steps);body.append(details);
+        const tools=element('div',null,'item-tools');
+        tools.append(makeButton('항목 추가','subtle',()=>editEntry(data,item)),scheduleButton(data,item));
+        details.append(summary,steps,tools);body.append(details);
       }
     }
     draw();
@@ -146,7 +246,7 @@
     const request={id:item.id,seq:item.seq,baseRevision:data.revision,mask:item.mask^(1<<index),requestId:crypto.randomUUID()};
     const seq=++generation, hash=location.hash;
     saving=true;$('reload').disabled=true;
-    for(const el of list.querySelectorAll('input,select'))el.disabled=true;
+    for(const el of list.querySelectorAll('input,select,button'))el.disabled=true;
     list.setAttribute('aria-busy','true');
     notice('저장 중…');
     let error='';
@@ -162,7 +262,7 @@
       error=e.message==='ROADMAP_CONFLICT'?'다른 화면에서 먼저 변경했습니다. 최신 상태를 확인해 주세요.':'저장 여부를 확인할 수 없습니다. 새로고침해 주세요.';
     } finally {
       saving=false;$('reload').disabled=false;list.removeAttribute('aria-busy');
-      for(const el of list.querySelectorAll('input,select'))el.disabled=false;
+      for(const el of list.querySelectorAll('input,select,button'))el.disabled=false;
       if(session&&hash!==location.hash)void load(true);
       else if(session&&(refreshQueued||error)){
         refreshQueued=false;await load(false);
@@ -188,11 +288,18 @@
       const text=prompts?b+'\n'+c:a+'\n'+b;
       lines.push(text);
       meta.append(element('span',prompts?a:c,'badge'),element('span',String(i+1).padStart(2,'0')));
-      card.append(meta,element('h2',prompts?b:a),element('p',prompts?c:b),copy(text,prompts?'문항 복사':'아이디어 복사'));
+      const actions=element('div',null,'card-actions');
+      const edit=makeButton('수정','edit-card',()=>editEntry(data,null,i));
+      edit.id='card-'+page+'-'+i;edit.setAttribute('aria-label',(prompts?'문항 ':'아이디어 ')+(i+1)+' 수정');
+      actions.append(copy(text,prompts?'문항 복사':'아이디어 복사'),edit);
+      card.append(meta,element('h2',prompts?b:a),element('p',prompts?c:b),actions);
       grid.append(card);
     }
     header.append(element('p',prompts?'문항을 골라 복사하세요. 여기서는 응답을 받지 않습니다.':'가볍게 시도해 볼 수 있는 활동입니다.'));
-    if(prompts)header.append(copy(lines.join('\n\n'),'전체 복사'));
+    const controls=element('div',null,'item-tools');
+    if(prompts)controls.append(copy(lines.join('\n\n'),'전체 복사'));
+    controls.append(makeButton(prompts?'문항 추가':'아이디어 추가','primary',()=>editEntry(data,null)));
+    header.append(controls);
     library.replaceChildren(header,grid);
   }
   function read(y){return post({operation:'read',year:y});}
@@ -207,7 +314,17 @@
         const latest=await read(y);
         if(latest.revision>result.revision)result=latest;
       }
-      if(session===cred && y===year){lastRevision=result.revision;metrics(result);}
+      if(session===cred && y===year){
+        lastRevision=result.revision;metrics(result);
+        if(page==='tasks'){
+          const added=request.action.type==='add-event', id=added?result.events.at(-1)?.id:request.action.id;
+          if(added){$('fMonth').value='';$('fGroup').value='';}
+          renderList(result);
+          const details=[...list.querySelectorAll('details')].find(d=>d.dataset.id===id);
+          if(details){details.open=true;details.scrollIntoView({block:'nearest'});}
+          notice(request.action.type.startsWith('delete-')?'삭제했습니다.':'저장했습니다.');
+        }
+      }
       return result;
     } finally {
       saving=false; $('reload').disabled=false;
@@ -219,11 +336,11 @@
   async function load(reset){
     if(!session)return;
     if(saving){refreshQueued=true;return;}
-    if(!reset&&editor.locked())return;
+    if(!reset&&(editor.locked()||editing))return;
     refreshQueued=false;
     const seq=++generation;
     if(reset){
-      editor.clear(); list.replaceChildren(); lastRevision=0;
+      editor.clear();clearEntry(); list.replaceChildren(); lastRevision=0;
       route(location.hash);
       board.hidden=page!=='home';list.hidden=page!=='tasks';
       $('metrics').hidden=true;$('library').replaceChildren();
@@ -233,7 +350,7 @@
     $('reload').disabled=true;
     try {
       const data=await (page==='ideas'||page==='prompts'?post({operation:'library',year}):read(year));
-      if(seq!==generation || !session || data.revision<lastRevision || editor.locked())return;
+      if(seq!==generation || !session || data.revision<lastRevision || editor.locked() || editing)return;
       notice();
       if(page==='tasks'||page==='home'){
         metrics(data);
@@ -274,6 +391,9 @@
       lock(e.message==='ACCESS_DENIED'?'접근 권한이 없는 계정입니다.':e.message==='AUTH_REQUIRED'?'로그인이 만료됐습니다. 다시 로그인해 주세요.':'인증 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요.');
     }
   }
+  $('planEditor').addEventListener('close',()=>{
+    if(session&&page==='tasks'&&!saving)void load(false);
+  });
   login.onclick=signIn;
   $('logout').onclick=()=>{
     const credential=session;

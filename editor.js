@@ -379,6 +379,7 @@
       const deleting = action.type.startsWith('delete-');
       setBusy(true);
       editorError();
+      if (!status) status = dataNode('p');
       status.textContent = deleting ? '삭제 중…' : action.type === 'undo' ? '되돌리는 중…' : '저장 중...';
       try {
         const updated = await save(request, year);
@@ -686,6 +687,12 @@
     });
 
     return {
+      editFromList(value,year,button) {
+        if (busy || dialog.open) return;
+        state = value;
+        activeYear = year;
+        open(button);
+      },
       locked() { return busy || !!drag || dialog.open; },
       show(value, year = 2027) {
         activeYear = year;
