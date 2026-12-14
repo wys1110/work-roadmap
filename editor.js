@@ -3,6 +3,14 @@
 
   const months = Array.from({length: 12}, (_, index) => index + 1);
   const lastMonth = months.at(-1);
+  // A shared activity name has one tone across years, regardless of row order or yearly IDs.
+  function activityTone(name) {
+    let code = 58;
+    for (const ch of name.normalize('NFC').trim()) {
+      code = (Math.imul(code, 31) + ch.codePointAt(0)) >>> 0;
+    }
+    return String(code % 15);
+  }
   const $ = id => document.getElementById(id);
   const dataNode = (tag, text = '', className = '') => {
     const node = document.createElement(tag);
@@ -107,6 +115,7 @@
 
   function activityButton({id, name, icon = ''}) {
     const button = draggableButton(name, 'edit-activity', 'activity', id, 'roadmap-activity-button');
+    button.dataset.tone = activityTone(name);
     const emoji = dataNode('span', icon, 'roadmap-activity-icon');
     emoji.setAttribute('aria-hidden', 'true');
     button.prepend(emoji);
@@ -128,12 +137,12 @@
     const details = $('roadmapEditorDetails'), detailList = $('roadmapEditorDetailList');
     let state, status, viewport, toolbar, editing, generation = 0, busy = false, attempt, drag, ignoreClick;
     let activeYear = 2027, pickingDelete = false, deleteEventCount = null;
+    let lastTap;
 
     function eventButton(event, activity) {
-      const {id, title, month, endMonth, routine, period} = event;
-      const style = routine ? 'roadmap-routine' : 'roadmap-milestone';
-      const button = draggableButton(title, 'edit-event', 'event', id, 'roadmap-event-button ' + style,
-        activity.itemIcon);
+      const {id, title, month, endMonth, period} = event;
+      const button = draggableButton(title, 'edit-event', 'event', id, 'roadmap-event-button', activity.itemIcon);
+      button.dataset.tone = activityTone(activity.name);
       let date = month === null ? (period || '월 미확인') : month + '월';
       if (endMonth > month) {
         date += '~' + endMonth + '월';
@@ -222,6 +231,7 @@
     }
 
     function render() {
+      lastTap = undefined;
       const scrollLeft = viewport?.scrollLeft ?? 0;
       const history = activeYear === 2026;
       const undated = history ? dataNode('ul', '', 'roadmap-history-undated') : null;
@@ -237,7 +247,7 @@
       const actions = dataNode('div', '', 'roadmap-toolbar-actions');
       actions.append(undoButton, pickDelete, command('활동 추가', 'add-activity'),
         command('일정 추가', 'add-event', 'primary'));
-      const note = dataNode('p', '클릭해서 수정 · 가운데를 끌어 이동 · 양끝을 끌어 기간 조절', 'roadmap-plan-note');
+      const note = dataNode('p', '빈칸 두 번 눌러 추가 · 카드 클릭으로 수정 · 가운데를 끌어 이동 · 양끝을 끌어 기간 조절', 'roadmap-plan-note');
       note.id = 'roadmapPlanNote';
       const heading = dataNode('div');
       heading.append(title, note);
@@ -312,7 +322,7 @@
       editorActions.hidden = false;
     }
 
-    function open(button) {
+    function open(button, placement) {
       const type = button.dataset.command;
       const id = button.dataset.key;
       const isActivity = type.endsWith('activity');
@@ -325,10 +335,11 @@
       input.maxLength = isActivity ? 48 : 60;
       $('roadmapEditorPlacement').hidden = isActivity;
       $('roadmapEditorPositionField').hidden = !activity;
-      selectOptions(activitySelect, state.activities.map(row => ({value: row.id, label: row.name})), event?.activityId);
+      selectOptions(activitySelect, state.activities.map(row => ({value: row.id, label: row.name})),
+        event?.activityId ?? placement?.activityId);
       const monthChoices = months.map(value => ({value, label: value + '월'}));
       if (activeYear === 2026) monthChoices.unshift({value: '', label: '월 미확인'});
-      selectOptions(monthSelect, monthChoices, event?.month ?? '');
+      selectOptions(monthSelect, monthChoices, event?.month ?? placement?.month ?? '');
       updateEndMonths(event?.endMonth);
       selectOptions(positionSelect, state.activities.map((_, value) => ({value, label: (value + 1) + '번째 행'})),
         state.activities.indexOf(activity));
@@ -470,8 +481,30 @@
       selectForDeletion(false);
       toolbar.querySelector('[data-command="pick-delete"]')?.focus();
     });
+    function addAtCell(event, tap = false) {
+      const cell = event.target;
+      const previous = lastTap;
+      lastTap = undefined;
+      if (!state || busy || drag || pickingDelete || dialog.open || !viewport?.contains(cell) ||
+          !cell.matches('td[data-month]') || cell.childElementCount) return;
+      // Touch browsers don't always dispatch dblclick. Count taps only on the same cell.
+      if (tap) {
+        const now = performance.now();
+        if (previous?.cell !== cell || now - previous.time > 400) {
+          lastTap = {cell, time: now};
+          return;
+        }
+      }
+      event.preventDefault();
+      open(toolbar.querySelector('[data-command="add-event"]'), {
+        activityId: cell.closest('tbody').dataset.activityId, month: Number(cell.dataset.month),
+      });
+    }
+    root.addEventListener('dblclick', addAtCell);
     root.addEventListener('click', event => {
       const button = event.target.closest('button[data-command]');
+      if (!button && event.pointerType !== 'mouse') return addAtCell(event, true);
+      lastTap = undefined;
       if (!button || !state || busy || drag ||
           (event.detail && button === ignoreClick?.button && performance.now() < ignoreClick.until)) return;
       const action = button.dataset.command;
@@ -748,7 +781,7 @@
         selectForDeletion(false);
         if (dialog.open) dialog.close();
         setBusy(false);
-        state = viewport = toolbar = editing = attempt = undefined;
+        state = viewport = toolbar = editing = attempt = lastTap = undefined;
         input.value = '';
         activitySelect.replaceChildren();
         positionSelect.replaceChildren();
@@ -759,5 +792,5 @@
     };
   }
 
-  window.PlanBoard = {create};
+  window.PlanBoard = {create, activityTone};
 }());

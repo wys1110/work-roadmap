@@ -261,7 +261,10 @@
         details.ontoggle=()=>details.open?open.add(item.id):open.delete(item.id);
         const summary=element('summary');
         const namesBlock=element('div',null,'item-title');
-        namesBlock.append(element('small',names.get(item.activityId)),element('strong',item.title));
+        const activityName=names.get(item.activityId);
+        const activityLabel=element('small',activityName);
+        activityLabel.dataset.tone=PlanBoard.activityTone(activityName);
+        namesBlock.append(activityLabel,element('strong',item.title));
         const number=completed(item);
         summary.append(element('span',period(item),'period'),namesBlock,
           element('span',number+' / '+item.steps.length,'badge'+(number===item.steps.length?' complete':'')));

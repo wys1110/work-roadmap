@@ -44,8 +44,6 @@
  --roadmap-quarter-line:#d8e1ec;
  --roadmap-header:#eef3f9;
  --roadmap-navy:#243851;
- --roadmap-card-amber:#fbefdf;
- --roadmap-card-blue:#e9f1fc;
  --roadmap-activity-width:140px;
 }
 .roadmap-history-section { margin:0 0 18px; }
@@ -145,6 +143,28 @@
 .roadmap-calendar thead tr:last-child th { border-bottom-color:var(--roadmap-quarter-line); }
 .roadmap-calendar tbody :is(tr:last-child td,th) { border-bottom-color:#dce4ed; }
 .roadmap-calendar tbody:last-child tr:last-child td,.roadmap-calendar tbody:last-child th { border-bottom:0; }
+.roadmap-calendar td[data-month]:empty {
+ touch-action:manipulation;
+ -webkit-user-select:none;
+ user-select:none;
+}
+@media (hover:hover) {
+ #planPage:not([data-pick-delete]) .roadmap-calendar td[data-month]:empty:hover {
+  position:relative;
+  background:var(--tint);
+  cursor:cell;
+ }
+ #planPage:not([data-pick-delete]) .roadmap-calendar td[data-month]:empty:hover::after {
+  content:'+';
+  position:absolute;
+  inset:0;
+  display:grid;
+  place-items:center;
+  color:var(--action);
+  font-size:1.125rem;
+  pointer-events:none;
+ }
+}
 .roadmap-calendar :is([data-month="1"],[data-month="4"],[data-month="7"],[data-month="10"]) {
  border-inline-start:1px solid var(--roadmap-quarter-line);
 }
@@ -237,8 +257,8 @@
  width:2px;
  height:14px;
  border-radius:2px;
- background:currentColor;
- opacity:.35;
+ background:var(--dot,currentColor);
+ opacity:.62;
 }
 .roadmap-event-button:is(:hover,:focus-visible) .roadmap-resize-handle::before { opacity:.7; }
 .roadmap-event-button .roadmap-resize-handle:hover::before { width:4px; height:20px; opacity:1; }
@@ -268,18 +288,35 @@
 .roadmap-history-undated .roadmap-history-item { height:100%; padding:10px 12px; }
 .roadmap-calendar button:focus-visible,.roadmap-history-item:focus-visible { outline-color:var(--focus); outline-offset:1px; }
 .roadmap-calendar .roadmap-item-label,.roadmap-history-item .roadmap-item-label { flex:1; min-width:0; overflow-wrap:anywhere; }
-.roadmap-milestone {
- background:var(--roadmap-card-amber);
- color:var(--work-ink);
- font-weight:650;
+/* Activity palette shared by the board and the checklist. */
+[data-tone="0"]  { --wash:#e9eef4; --dot:#60748b; --text:#344860; }
+[data-tone="1"]  { --wash:#f2eddf; --dot:#8f7752; --text:#594726; }
+[data-tone="2"]  { --wash:#e1f4e9; --dot:#2a9463; --text:#16573d; }
+[data-tone="3"]  { --wash:#f6e7f7; --dot:#a257ae; --text:#6b3276; }
+[data-tone="4"]  { --wash:#e8edff; --dot:#596ac8; --text:#334287; }
+[data-tone="5"]  { --wash:#e6f1ff; --dot:#3674ae; --text:#204e79; }
+[data-tone="6"]  { --wash:#fae6ec; --dot:#bd5276; --text:#832d50; }
+[data-tone="7"]  { --wash:#eee8ff; --dot:#8557c6; --text:#56368f; }
+[data-tone="8"]  { --wash:#ffecd9; --dot:#cd712b; --text:#853f0d; }
+[data-tone="9"]  { --wash:#ddf3fa; --dot:#1787ad; --text:#105b72; }
+[data-tone="10"] { --wash:#dcf4f0; --dot:#13897f; --text:#105853; }
+[data-tone="11"] { --wash:#fff3ce; --dot:#bb8815; --text:#705008; }
+[data-tone="12"] { --wash:#e3efff; --dot:#3879d7; --text:#214f94; }
+[data-tone="13"] { --wash:#ffe7e3; --dot:#ce5f53; --text:#8c392f; }
+[data-tone="14"] { --wash:#eff3d9; --dot:#819336; --text:#4c5b1d; }
+.roadmap-activity-button[data-tone] {
+ width:100%;
+ padding-inline-start:5px;
+ box-shadow:inset 3px 0 var(--dot);
+ border-radius:4px;
+ color:var(--text);
 }
-.roadmap-routine {
- background:var(--roadmap-card-blue);
- color:#27476e;
+.roadmap-event-button[data-tone],.roadmap-activity-button[data-tone]:hover {
+ background:var(--wash);
+ color:var(--text);
 }
+.roadmap-event-button[data-tone]:hover { border-color:var(--dot); }
 .roadmap-event-button .roadmap-item-label { font-weight:700; }
-.roadmap-calendar .roadmap-milestone:hover,.roadmap-history-item.roadmap-milestone:hover { background:#ffedda; border-color:#ac7044; }
-.roadmap-calendar .roadmap-routine:hover,.roadmap-history-item.roadmap-routine:hover { background:#e1edff; border-color:#718fb7; }
 #planPage [data-pick-delete] .roadmap-event-button:is(:hover,:focus-visible) { border-color:var(--danger); outline-color:var(--danger); }
 .roadmap-calendar .roadmap-drag-ready,.roadmap-history-item.roadmap-drag-ready {
  outline:2px solid var(--action);
