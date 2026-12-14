@@ -19,7 +19,6 @@
     return node;
   };
   const messageFor = {
-    PRIVATE_LABEL: '공개 가능한 짧은 제목만 입력해 주세요.',
     ROADMAP_DUPLICATE: '같은 이름의 활동이 이미 있어요.',
     INVALID_ROADMAP: '활동 이름과 일정 위치를 확인해 주세요.',
     ROADMAP_LIMIT: '저장 가능한 활동 또는 일정 수를 넘었습니다.',
@@ -65,16 +64,28 @@
     return table;
   }
 
-  function rangeLanes(events) {
-    const ranges = events.filter(event => event.endMonth > event.month)
-      .sort((a, b) => a.month - b.month || a.endMonth - b.endMonth);
-    const lanes = [];
-    for (const event of ranges) {
-      const available = lanes.find(lane => lane.at(-1).endMonth < event.month);
-      if (available) available.push(event);
-      else lanes.push([event]);
+  function calendarLanes(events) {
+    // Stack single-month cards in one cell, then pack all cells by start month.
+    const singles = new Map(), blocks = [];
+    for (const event of events) {
+      if (event.month == null) continue;
+      const start = event.month, end = event.endMonth ?? start;
+      if (start === end && singles.has(start)) {
+        singles.get(start).push(event);
+        continue;
+      }
+      const cards = [event];
+      blocks.push({start, end, cards});
+      if (start === end) singles.set(start, cards);
     }
-    return lanes;
+    blocks.sort((a, b) => a.start - b.start || b.end - a.end);
+    const lanes = [];
+    for (const block of blocks) {
+      const available = lanes.find(lane => lane.at(-1).end < block.start);
+      if (available) available.push(block);
+      else lanes.push([block]);
+    }
+    return lanes.length ? lanes : [[]];
   }
 
   function calendarViewport(title, table) {
@@ -177,18 +188,11 @@
       }
       for (const activity of state.activities) {
         const events = eventsByActivity.get(activity.id) ?? [];
-        const lanes = rangeLanes(events);
-        const singles = new Map();
-        for (const event of events) {
-          if (event.month === null || event.endMonth > event.month) continue;
-          if (!singles.has(event.month)) singles.set(event.month, []);
-          singles.get(event.month).push(event);
-        }
-        const hasMonthRow = singles.size > 0 || !lanes.length;
+        const lanes = calendarLanes(events);
         const group = table.createTBody();
         group.dataset.activityId = activity.id;
         const title = dataNode('th');
-        title.rowSpan = lanes.length + Number(hasMonthRow);
+        title.rowSpan = lanes.length;
         title.scope = title.rowSpan > 1 ? 'rowgroup' : 'row';
         title.append(activityButton(activity));
         if (undated) {
@@ -200,29 +204,18 @@
         }
         for (const lane of lanes) {
           const row = group.insertRow();
-          row.className = 'roadmap-range-row';
+          row.className = 'roadmap-month-row';
           row.dataset.activityId = activity.id;
-          const rangesByStart = new Map(lane.map(event => [event.month, event]));
+          const byStart = new Map(lane.map(block => [block.start, block]));
           for (let month = 1; month <= lastMonth;) {
             const cell = row.insertCell();
             cell.dataset.month = month;
-            const event = rangesByStart.get(month);
-            if (event) {
-              cell.colSpan = event.endMonth - event.month + 1;
-              cell.className = 'roadmap-range-cell';
-              cell.append(eventButton(event, activity));
+            const block = byStart.get(month);
+            if (block) {
+              cell.colSpan = block.end - month + 1;
+              for (const event of block.cards) cell.append(eventButton(event, activity));
             }
             month += cell.colSpan;
-          }
-        }
-        if (hasMonthRow) {
-          const row = group.insertRow();
-          row.className = 'roadmap-month-row';
-          row.dataset.activityId = activity.id;
-          for (const month of months) {
-            const cell = row.insertCell();
-            cell.dataset.month = month;
-            for (const event of singles.get(month) ?? []) cell.append(eventButton(event, activity));
           }
         }
         group.rows[0].prepend(title);
