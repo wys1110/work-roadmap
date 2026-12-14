@@ -100,6 +100,7 @@
 .roadmap-status { margin:0 18px 10px; color:var(--action); }
 .roadmap-status:empty { display:none; }
 .roadmap-viewport {
+ position:relative;
  overflow-x:auto;
  overscroll-behavior-x:contain;
  border-block-start:1px solid var(--roadmap-divider);
@@ -216,6 +217,37 @@
  line-height:1.5;
 }
 .roadmap-event-button + .roadmap-event-button { margin-top:5px; }
+.roadmap-calendar .roadmap-event-button {
+ position:relative;
+ padding-inline:9px;
+}
+.roadmap-resize-handle {
+ position:absolute;
+ display:grid;
+ place-items:center;
+ inset-block:0;
+ width:12px;
+ cursor:ew-resize;
+ touch-action:none;
+}
+.roadmap-resize-handle[data-resize="start"] { left:-2px; }
+.roadmap-resize-handle[data-resize="end"] { right:-2px; }
+.roadmap-resize-handle::before {
+ content:'';
+ width:2px;
+ height:14px;
+ border-radius:2px;
+ background:currentColor;
+ opacity:.35;
+}
+.roadmap-event-button:is(:hover,:focus-visible) .roadmap-resize-handle::before { opacity:.7; }
+.roadmap-event-button .roadmap-resize-handle:hover::before { width:4px; height:20px; opacity:1; }
+[data-pick-delete] .roadmap-resize-handle { display:none; }
+@media(pointer:coarse) {
+ .roadmap-resize-handle { width:18px; }
+ .roadmap-resize-handle[data-resize="start"] { left:-5px; }
+ .roadmap-resize-handle[data-resize="end"] { right:-5px; }
+}
 .roadmap-range-card {
  display:flex;
  justify-content:center;
@@ -255,19 +287,14 @@
  cursor:grabbing;
 }
 .roadmap-event-button.roadmap-dragging,.roadmap-calendar .roadmap-dragging { opacity:.45; }
-.roadmap-calendar td.roadmap-drop { box-shadow:inset 0 0 0 2px var(--work-ink); background:var(--work-selected); }
-.roadmap-calendar td.roadmap-drop-invalid { box-shadow:inset 0 0 0 2px var(--danger); }
-.roadmap-calendar td[colspan]:is(.roadmap-drop,.roadmap-drop-invalid) { position:relative; box-shadow:none; background:inherit; }
-.roadmap-calendar td[colspan]:is(.roadmap-drop,.roadmap-drop-invalid)::after {
- content:'';
+.roadmap-span-preview {
  position:absolute;
- inset-block:0;
- inset-inline-start:var(--drop-offset,0);
- width:var(--drop-width,100%);
- box-shadow:inset 0 0 0 2px var(--work-ink);
+ border:2px solid var(--action);
+ border-radius:8px;
+ background:rgb(36 88 211 / 12%);
  pointer-events:none;
 }
-.roadmap-calendar td[colspan].roadmap-drop-invalid::after { box-shadow:inset 0 0 0 2px var(--danger); }
+.roadmap-calendar td.roadmap-drop-invalid { box-shadow:inset 0 0 0 2px var(--danger); }
 .roadmap-calendar tbody.roadmap-drop > :first-child > * { box-shadow:inset 0 3px var(--work-ink); }
 .roadmap-calendar tbody.roadmap-drop-after > :last-child > *,
 .roadmap-calendar tbody.roadmap-drop-after th[scope="rowgroup"] { box-shadow:inset 0 -3px var(--work-ink); }
@@ -277,10 +304,11 @@
  inset:0 auto auto 0;
  padding:6px 10px;
  max-width:180px;
- border:1px solid var(--work-ink);
  border-radius:8px;
- background:var(--work-rest);
- color:var(--work-ink);
+ background:var(--action);
+ color:var(--paper);
+ font-weight:700;
+ box-shadow:0 3px 12px rgb(28 50 93 / 16%);
  font-size:.8125rem;
  pointer-events:none;
 }

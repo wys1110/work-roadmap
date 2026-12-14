@@ -3,7 +3,6 @@
 
   const months = Array.from({length: 12}, (_, index) => index + 1);
   const lastMonth = months.at(-1);
-  const dragHoldMs = 500;
   const $ = id => document.getElementById(id);
   const dataNode = (tag, text = '', className = '') => {
     const node = document.createElement(tag);
@@ -145,6 +144,14 @@
       if (month === null) {
         button.classList.add('roadmap-history-item');
         button.append(dataNode('small', date, 'roadmap-history-item-meta'));
+      } else {
+        for (const edge of ['start','end']) {
+          const handle = dataNode('span', '', 'roadmap-resize-handle');
+          handle.dataset.resize = edge;
+          handle.title = edge === 'start' ? '끌어서 시작 월 조절' : '끌어서 종료 월 조절';
+          handle.setAttribute('aria-hidden', 'true');
+          button.append(handle);
+        }
       }
       return button;
     }
@@ -230,7 +237,7 @@
       const actions = dataNode('div', '', 'roadmap-toolbar-actions');
       actions.append(undoButton, pickDelete, command('활동 추가', 'add-activity'),
         command('일정 추가', 'add-event', 'primary'));
-      const note = dataNode('p', `눌러서 수정 · ${dragHoldMs / 1000}초간 누른 뒤 끌어서 이동`, 'roadmap-plan-note');
+      const note = dataNode('p', '클릭해서 수정 · 가운데를 끌어 이동 · 양끝을 끌어 기간 조절', 'roadmap-plan-note');
       note.id = 'roadmapPlanNote';
       const heading = dataNode('div');
       heading.append(title, note);
@@ -453,6 +460,11 @@
     }
 
     root.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && drag) {
+        event.preventDefault();
+        endDrag(false);
+        return;
+      }
       if (event.key !== 'Escape' || !pickingDelete || dialog.open) return;
       event.preventDefault();
       selectForDeletion(false);
@@ -460,7 +472,8 @@
     });
     root.addEventListener('click', event => {
       const button = event.target.closest('button[data-command]');
-      if (!button || !state || busy || (button === ignoreClick?.button && performance.now() < ignoreClick.until)) return;
+      if (!button || !state || busy || drag ||
+          (event.detail && button === ignoreClick?.button && performance.now() < ignoreClick.until)) return;
       const action = button.dataset.command;
       if (action === 'pick-delete') {
         if (state.events.length) selectForDeletion(!pickingDelete);
@@ -538,8 +551,6 @@
     function clearDrop(target) {
       if (!target) return;
       target.classList.remove('roadmap-drop', 'roadmap-drop-after', 'roadmap-drop-invalid');
-      target.style.removeProperty('--drop-offset');
-      target.style.removeProperty('--drop-width');
     }
 
     function monthAt(cell, x, bounds = cell.getBoundingClientRect()) {
@@ -549,28 +560,59 @@
 
     function updateDrop() {
       const {x, y, type, ghost} = drag;
-      ghost.style.transform = 'translate(' + (x + 12) + 'px,' + (y + 12) + 'px)';
+      ghost.style.transform = 'translate(' + Math.max(4,Math.min(x+12,window.innerWidth-125)) + 'px,' +
+        (y > 65 ? y-50 : y+12) + 'px)';
       const hit = document.elementFromPoint(x, y);
       const event = type === 'event';
       const element = event ? hit?.closest('td[data-month]') : hit?.closest('tbody[data-activity-id]');
       const drop = element && viewport.contains(element) ? element : null;
       const bounds = drop?.getBoundingClientRect();
       const hoveredMonth = event && drop ? monthAt(drop, x, bounds) : null;
-      const month = hoveredMonth === null ? null : hoveredMonth - drag.grabOffset;
+      let month = null, end = null;
+      if (hoveredMonth !== null) {
+        if (drag.resize === 'start') {
+          end = drag.card.endMonth ?? drag.card.month;
+          month = Math.min(hoveredMonth, end);
+        } else if (drag.resize === 'end') {
+          month = drag.card.month;
+          end = Math.max(hoveredMonth, month);
+        } else {
+          month = hoveredMonth - drag.grabOffset;
+          end = month + drag.duration;
+        }
+      }
       const after = !event && drop ? y > (bounds.top + bounds.bottom) / 2 : false;
-      if (drop === drag.target && month === drag.month && after === drag.after) return;
+      if (drop === drag.target && month === drag.month && end === drag.end && after === drag.after) return;
       clearDrop(drag.target);
       drag.target = drop;
       drag.month = month;
+      drag.end = end;
       drag.after = after;
-      if (drop) {
-        if (event && drop.colSpan > 1) {
-          const offset = hoveredMonth - Number(drop.dataset.month);
-          drop.style.setProperty('--drop-offset', offset * 100 / drop.colSpan + '%');
-          drop.style.setProperty('--drop-width', 100 / drop.colSpan + '%');
+      if (event) {
+        const invalid = month < 1 || end > lastMonth;
+        drag.span.hidden = !drop || invalid;
+        ghost.textContent = !drop ? '놓으면 취소' : invalid ? '연도 범위 밖' :
+          month + '월' + (end > month ? ' ~ ' + end + '월' : '');
+        if (!drop) return;
+        if (invalid) {
+          drop.classList.add('roadmap-drop-invalid');
+          return;
         }
-        if (month !== null && (month < 1 || month + drag.duration > lastMonth)) drop.classList.add('roadmap-drop-invalid');
-        else drop.classList.add(after ? 'roadmap-drop-after' : 'roadmap-drop');
+        // Snap to whole months, even inside a cell spanning several columns.
+        const view = viewport.getBoundingClientRect();
+        const unit = bounds.width / drop.colSpan;
+        const row = drag.resize ? drag.button.getBoundingClientRect() : bounds;
+        const left = bounds.left + (month - Number(drop.dataset.month)) * unit;
+        Object.assign(drag.span.style, {
+          left: (left - view.left + viewport.scrollLeft + 4) + 'px',
+          top: (row.top - view.top + viewport.scrollTop + (drag.resize ? 0 : 4)) + 'px',
+          width: ((end - month + 1) * unit - 8) + 'px',
+          height: (row.height - (drag.resize ? 0 : 8)) + 'px',
+        });
+        return;
+      }
+      if (drop) {
+        drop.classList.add(after ? 'roadmap-drop-after' : 'roadmap-drop');
       }
     }
 
@@ -581,7 +623,7 @@
       if (type === 'event' && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) {
         const firstMonthEdge = viewport.querySelector('thead th').getBoundingClientRect().right;
         if (x > box.right - 28) viewport.scrollLeft += 14;
-        else if (x < firstMonthEdge) viewport.scrollLeft -= 14;
+        else if (x < firstMonthEdge + 24) viewport.scrollLeft -= 14;
       }
       if (y > window.innerHeight - 72) window.scrollBy(0, 12);
       else if (y < 65) window.scrollBy(0, -12);
@@ -593,23 +635,23 @@
       const active = drag;
       drag = null;
       if (!active) return;
-      clearTimeout(active.holdTimer);
       active.button.classList.remove('roadmap-drag-ready');
       if (active.button.hasPointerCapture(active.pointer)) active.button.releasePointerCapture(active.pointer);
-      if (active.armed || active.movedEarly) {
+      if (active.ghost || !complete) {
         ignoreClick = {button: active.button, until: performance.now() + 400};
       }
       if (!active.ghost) return;
       cancelAnimationFrame(active.frame);
       active.ghost.remove();
+      active.span?.remove();
       active.button.classList.remove('roadmap-dragging');
       clearDrop(active.target);
       if (!complete || !active.target || !state) return;
       if (active.type === 'event') {
-        const event = state.events.find(item => item.id === active.id);
-        const activityId = active.target.closest('tbody').dataset.activityId;
+        const event = active.card;
+        const activityId = active.resize ? event.activityId : active.target.closest('tbody').dataset.activityId;
         const month = active.month;
-        const endMonth = active.duration ? month + active.duration : null;
+        const endMonth = active.end > month ? active.end : null;
         if (month < 1) {
           status.textContent = '기간이 1월보다 앞서요. 더 뒤의 월로 옮겨 주세요.';
           return;
@@ -618,7 +660,7 @@
           status.textContent = '기간이 12월을 넘어요. 더 앞선 월로 옮겨 주세요.';
           return;
         }
-        if (event && (event.activityId !== activityId || event.month !== month)) {
+        if (event && (event.activityId !== activityId || event.month !== month || (event.endMonth ?? null) !== endMonth)) {
           void commit({type: 'update-event', id: event.id, title: event.title, activityId, month, endMonth});
         }
       } else {
@@ -633,37 +675,38 @@
     }
 
     root.addEventListener('pointerdown', event => {
+      if (drag && drag.pointer !== event.pointerId) {
+        endDrag(false);
+        return;
+      }
       const button = event.target.closest('[data-drag-kind]');
       if (!state || busy || pickingDelete || drag || !button || !event.isPrimary || event.button !== 0) return;
       const {dragKind: type, key: id} = button.dataset;
       ignoreClick = undefined;
       button.setPointerCapture(event.pointerId);
       const card = type === 'event' ? state.events.find(item => item.id === id) : null;
+      const resize = event.target.closest('[data-resize]')?.dataset.resize;
       const duration = card?.endMonth > card?.month ? card.endMonth - card.month : 0;
       const sourceCell = button.closest('td[data-month]');
       const grabOffset = duration && sourceCell ? monthAt(sourceCell, event.clientX) - card.month : 0;
-      const active = {button, id, type, duration, grabOffset,
+      drag = {button, id, type, card, resize, duration, grabOffset,
         startX: event.clientX, startY: event.clientY, pointer: event.pointerId};
-      drag = active;
-      active.holdTimer = setTimeout(() => {
-        active.armed = true;
-        button.classList.add('roadmap-drag-ready');
-      }, dragHoldMs);
     });
     root.addEventListener('pointermove', event => {
       if (!drag || drag.pointer !== event.pointerId) return;
       drag.x = event.clientX;
       drag.y = event.clientY;
       if (!drag.ghost) {
-        if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 8) return;
-        if (!drag.armed) {
-          clearTimeout(drag.holdTimer);
-          drag.movedEarly = true;
-          return;
+        if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < (event.pointerType === 'touch' ? 9 : 5)) return;
+        if (drag.type === 'event') {
+          drag.span = dataNode('div', '', 'roadmap-span-preview');
+          drag.span.setAttribute('aria-hidden', 'true');
+          viewport.append(drag.span);
         }
         drag.ghost = dataNode('div', drag.button.querySelector('.roadmap-item-label').textContent, 'roadmap-drag-preview');
         drag.ghost.setAttribute('aria-hidden', 'true');
         document.body.append(drag.ghost);
+        drag.button.classList.add('roadmap-drag-ready');
         drag.button.classList.add('roadmap-dragging');
         drag.frame = requestAnimationFrame(trackEdges);
       }
