@@ -88,6 +88,143 @@
     return lanes.length ? lanes : [[]];
   }
 
+  // Lay out the whole year, independent of the scroll position and the device's screen size.
+  function yearImage(state, year, viewport) {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    const width = 1920, margin = 40, left = 260, column = 135, right = width - margin;
+    const top = 100, body = 192, gap = 5;
+    const family = '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+    const font = (size, weight) => weight + ' ' + size + 'px ' + family;
+    const labels = viewport.querySelectorAll('.roadmap-activity-button');
+    const rows = state.activities.map(({id, name}, i) => {
+      const style = getComputedStyle(labels[i]);
+      const color = key => style.getPropertyValue('--' + key).trim();
+      return {name, wash:color('wash'), ink:color('text'), dot:color('dot'),
+        lanes:calendarLanes(state.events.filter(event => event.activityId === id))};
+    });
+    const other = state.events.filter(event => event.month == null).map(event => event.title);
+
+    function wrap(value, limit) {
+      const lines = [];
+      let line = '';
+      for (const word of value.trim().split(/\s+/)) {
+        const joined = line ? line + ' ' + word : word;
+        if (ctx.measureText(joined).width <= limit) {
+          line = joined;
+          continue;
+        }
+        if (line) lines.push(line);
+        line = '';
+        for (const ch of word) {
+          if (line && ctx.measureText(line + ch).width > limit) {
+            lines.push(line);
+            line = '';
+          }
+          line += ch;
+        }
+      }
+      if (line) lines.push(line);
+      return lines;
+    }
+    // Prefer a 16:9 slide. Grow the page for dense schedules rather than truncate titles.
+    const stack = items => items.reduce((sum, item) => sum + item.height + gap, 0) - gap;
+    let size, lineHeight, footer, height;
+    for (size of [21, 20, 19, 18, 17, 16]) {
+      lineHeight = Math.ceil(size * 1.25);
+      for (const row of rows) {
+        ctx.font = font(size + 2, 700);
+        row.text = wrap(row.name, left - margin - 38);
+        ctx.font = font(size, 600);
+        for (const lane of row.lanes) {
+          for (const block of lane) {
+            block.width = (block.end - block.start + 1) * column - 10;
+            block.items = block.cards.map(event => {
+              const text = wrap(event.title, block.width - 12);
+              return {text, height:text.length * lineHeight + 14};
+            });
+            block.height = stack(block.items);
+          }
+          lane.height = Math.max(lineHeight + 14, ...lane.map(block => block.height));
+        }
+        row.height = Math.max(stack(row.lanes), row.text.length * (lineHeight + 2)) + 16;
+      }
+      ctx.font = font(size, 600);
+      footer = wrap(other.join(' · '), right - left - 24);
+      height = body + rows.reduce((h, row) => h + row.height, 0) + margin;
+      if (footer.length) height += footer.length * lineHeight + 32;
+      if (height <= 1080) break;
+    }
+    const extra = Math.max(0, 1080 - height) / Math.max(1, rows.length);
+    height = Math.max(1080, height);
+    // Bound the bitmap memory on mobile, including boards with hundreds of events.
+    const scale = Math.min(2, Math.sqrt(16000000 / (width * height)), 16384 / height);
+    canvas.width = Math.floor(width * scale);
+    canvas.height = Math.floor(height * scale);
+    ctx.scale(scale, scale);
+    ctx.textBaseline = 'middle';
+    const navy = '#20334d', rule = '#d4deea', light = '#e8edf3';
+    function box(x, y, w, h, color, radius = 0) {
+      ctx.fillStyle = color;
+      if (!radius || !ctx.roundRect) return ctx.fillRect(x, y, w, h);
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, radius);
+      ctx.fill();
+    }
+    function write(lines, x, y, face, color, align = 'center', step = lineHeight) {
+      ctx.font = face;
+      ctx.fillStyle = color;
+      ctx.textAlign = align;
+      lines.forEach((text, i) => ctx.fillText(text, x, y + (i - (lines.length - 1) / 2) * step));
+    }
+    box(0, 0, width, height, '#fff');
+    write([year + '년 연간 로드맵'], margin, 54, font(44, 750), navy, 'left');
+    write(['활동 ' + rows.length + '개   ·   일정 ' + state.events.length + '건'],
+      right, 56, font(23, 600), '#455d78', 'right');
+    box(margin, top, right - margin, body - top, navy);
+    write(['활동'], margin + 24, (top + body) / 2, font(23, 700), '#fff', 'left');
+    for (let q = 0; q < 4; q++) {
+      const x = left + q * column * 3;
+      box(x, top, column * 3, 46, q % 2 ? '#304e73' : '#254364');
+      write([q + 1 + '분기'], x + column * 1.5, top + 23, font(22, 700), '#fff');
+    }
+    box(left, top + 46, right - left, 46, '#edf3fa');
+    for (const m of months) write([m + '월'], left + (m - .5) * column, body - 23, font(21, 700), navy);
+    const bottom = height - margin - (footer.length ? footer.length * lineHeight + 32 : 0);
+    box(margin, body, left - margin, bottom - body, '#f7f9fc');
+    for (let i = 0; i <= 12; i++) {
+      box(left + column * i, top + 46, 1, bottom - top - 46, i % 3 ? light : rule);
+    }
+    let y = body;
+    for (const row of rows) {
+      const h = row.height + extra;
+      box(margin, y, right - margin, 1, rule);
+      box(margin, y + 8, 6, h - 16, row.dot, 3);
+      write(row.text, margin + 22, y + h / 2, font(size + 2, 700), row.ink, 'left', lineHeight + 2);
+      let laneY = y + (h - stack(row.lanes)) / 2;
+      for (const lane of row.lanes) {
+        for (const block of lane) {
+          const x = left + (block.start - 1) * column + 5;
+          let itemY = laneY + (lane.height - block.height) / 2;
+          for (const item of block.items) {
+            box(x, itemY, block.width, item.height, row.wash, 8);
+            write(item.text, x + block.width / 2, itemY + item.height / 2, font(size, 600), row.ink);
+            itemY += item.height + gap;
+          }
+        }
+        laneY += lane.height + gap;
+      }
+      y += h;
+    }
+    box(margin, y, right - margin, 1.5, rule);
+    if (footer.length) {
+      const middle = (y + height - margin) / 2;
+      write(['연간 및 기타 기록'], margin + 22, middle, font(21, 700), navy, 'left');
+      write(footer, left + 12, middle, font(size, 600), '#455d78', 'left');
+    }
+    return canvas;
+  }
+
   function calendarViewport(title, table) {
     const viewport = dataNode('div', '', 'roadmap-viewport');
     viewport.tabIndex = 0;
@@ -149,6 +286,36 @@
     let state, status, viewport, toolbar, editing, generation = 0, busy = false, attempt, drag, ignoreClick;
     let activeYear = 2027, pickingDelete = false, deleteEventCount = null;
     let lastTap;
+
+    async function downloadYear() {
+      const current = generation, source = state, year = activeYear;
+      let canvas;
+      setBusy(true);
+      status.textContent = '연간 로드맵을 한 장으로 만들고 있어요.';
+      try {
+        canvas = yearImage(source, year, viewport);
+        const image = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        if (current !== generation || source !== state || year !== activeYear) return;
+        if (!image) throw Error('PNG');
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(image);
+        link.href = url;
+        link.download = year + '년_연간_로드맵.png';
+        document.body.append(link);
+        try {
+          link.click();
+          status.textContent = year + '년 로드맵 PNG 다운로드를 요청했어요.';
+        } finally {
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+        }
+      } catch {
+        if (current === generation) status.textContent = '이미지를 만들지 못했어요. 다시 시도해 주세요.';
+      } finally {
+        if (canvas) canvas.width = 0;
+        if (current === generation) setBusy(false);
+      }
+    }
 
     function eventButton(event, activity) {
       const {id, title, month, endMonth, period} = event;
@@ -242,9 +409,9 @@
         command('일정 추가', 'add-event', 'primary'));
       const note = dataNode('p', '빈칸 두 번 눌러 추가 · 카드 클릭으로 수정 · 가운데를 끌어 이동 · 양끝을 끌어 기간 조절', 'roadmap-plan-note');
       note.id = 'roadmapPlanNote';
-      const heading = dataNode('div');
-      heading.append(title, note);
-      toolbar.append(heading, actions);
+      const download = command('한 장 다운로드', 'download', 'roadmap-download');
+      download.title = activeYear + '년 전체 로드맵을 고해상도 PNG로 저장';
+      toolbar.append(title, note, download, actions);
       viewport = calendarViewport(title, buildCalendar(undated));
       status = dataNode('p', '', 'roadmap-status');
       status.setAttribute('role', 'status');
@@ -501,6 +668,11 @@
       if (!button || !state || busy || drag ||
           (event.detail && button === ignoreClick?.button && performance.now() < ignoreClick.until)) return;
       const action = button.dataset.command;
+      if (action === 'download') {
+        if (pickingDelete) selectForDeletion(false);
+        void downloadYear();
+        return;
+      }
       if (action === 'pick-delete') {
         if (state.events.length) selectForDeletion(!pickingDelete);
         return;

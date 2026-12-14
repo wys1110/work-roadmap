@@ -66,19 +66,35 @@
  box-shadow:0 8px 24px -22px rgb(32 51 77 / 35%);
 }
 .roadmap-toolbar {
- display:flex;
- flex-wrap:wrap;
+ display:grid;
+ grid-template-columns:minmax(0,1fr) auto auto;
+ grid-template-areas:"title download actions" "note download actions";
  align-items:center;
- justify-content:space-between;
- gap:10px 16px;
+ gap:0 12px;
  padding:14px 16px;
 }
 .roadmap-plan-title {
+ grid-area:title;
  color:var(--roadmap-navy);
  font-size:1.25rem;
  letter-spacing:-.035em;
 }
-.roadmap-toolbar-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.roadmap-toolbar-actions { grid-area:actions; display:flex; flex-wrap:wrap; gap:6px; }
+.roadmap-toolbar .roadmap-download {
+ grid-area:download;
+ justify-self:end;
+ gap:7px;
+ color:var(--action);
+ border-color:#c3d5ee;
+ padding-inline:12px;
+}
+.roadmap-download::before {
+ content:"";
+ width:15px;
+ height:16px;
+ background:currentColor;
+ clip-path:polygon(44% 0,56% 0,56% 49%,78% 29%,87% 38%,50% 73%,13% 38%,22% 29%,44% 49%,44% 0,44% 85%,100% 85%,100% 97%,0 97%,0 85%,44% 85%);
+}
 .roadmap-toolbar button {
  justify-content:center;
  min-height:44px;
@@ -94,7 +110,7 @@
 [data-pick-delete] .roadmap-event-button { cursor:pointer; touch-action:pan-x pan-y; }
 [data-pick-delete] .roadmap-activity-button { cursor:default; touch-action:pan-x pan-y; }
 .roadmap-plan-note,.roadmap-status { color:var(--muted); font-size:.8125rem; }
-.roadmap-plan-note { margin:3px 0 0; }
+.roadmap-plan-note { grid-area:note; margin:3px 0 0; }
 .roadmap-status { margin:0 18px 10px; color:var(--action); }
 .roadmap-status:empty { display:none; }
 .roadmap-viewport {
@@ -397,6 +413,14 @@
 .roadmap-delete-confirm p { margin:0 0 10px; overflow-wrap:anywhere; }
 .roadmap-editor-error { color:var(--danger); margin:0; font-size:.875rem; }
 .roadmap-follow-up { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:16px; }
+@media(max-width:1040px) {
+ .roadmap-toolbar {
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"title download" "note note" "actions actions";
+  row-gap:6px;
+ }
+ .roadmap-plan-note { margin:0 0 4px; }
+}
 @media(max-width:600px) {
  #planPage { --roadmap-activity-width:110px; }
  .roadmap-page .page-heading { flex-wrap:wrap; gap:10px; margin-bottom:12px; }
