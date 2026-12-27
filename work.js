@@ -2,8 +2,10 @@
   'use strict';
   const api="https://entry-portal-7c49e2.vercel.app/api/access";
   const $=id=>document.getElementById(id);
-  const challengeKey='work-roadmap.pkce.v1';
-  const resumeKey='work-roadmap.reload.v1';
+  const scope=location.pathname.split('/')[1];
+  const stateKey=scope.split('-').at(-1)+'Key';
+  const challengeKey=scope+'.pkce.v1';
+  const resumeKey=scope+'.reload.v1';
   const maxAge=3600000;
   let historyKey=null,session,generation=0;
   const hint=$('hint'),login=$('login');
@@ -16,16 +18,14 @@
   window.addEventListener('pagehide',()=>{++generation});
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
   const base64=bytes=>btoa(String.fromCharCode(...bytes)).replaceAll('/','_').replaceAll('+','-').replaceAll('=','');
-  // Keep the encrypted envelope separate from its per-login key. Neither
-  // browser location by itself contains a usable credential or board data.
   function forgetResume(){
     historyKey=null;
     try {sessionStorage.removeItem(resumeKey);}catch{}
-    try {if(history.state?.roadmapKey)history.replaceState(null,'');}catch{}
+    try {if(history.state?.[stateKey])history.replaceState(null,'');}catch{}
   }
   function bindHistory(){
-    if(!historyKey || history.state?.roadmapKey===historyKey)return;
-    try {history.replaceState({roadmapKey:historyKey},'');}catch{forgetResume();}
+    if(!historyKey || history.state?.[stateKey]===historyKey)return;
+    try {history.replaceState({[stateKey]:historyKey},'');}catch{forgetResume();}
   }
   const toBytes=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
   const encode=bytes=>btoa(String.fromCharCode(...bytes));
@@ -43,7 +43,7 @@
   async function recalled(){
     const nav=performance.getEntriesByType?.('navigation')?.[0];
     if(nav?nav.type!=='reload':performance.navigation?.type!==1)return;
-    const raw=history.state?.roadmapKey, saved=sessionStorage.getItem(resumeKey);
+    const raw=history.state?.[stateKey], saved=sessionStorage.getItem(resumeKey);
     if(!raw || !saved || saved.length>20000)return;
     const key=await crypto.subtle.importKey('raw',toBytes(raw),'AES-GCM',false,['decrypt']);
     const iv=toBytes(saved.slice(0,16));
@@ -66,7 +66,7 @@
     try {
       hint.textContent='로그인 서버에 연결하고 있습니다.';
       const ready=await post({operation:'status'});
-      if(!ready.loginEnabled) return lock('Google 로그인 복귀 주소를 설정 중입니다. 설정이 끝나면 다시 시도해 주세요.');
+      if(!ready.loginEnabled) return lock('잠시 후 다시 시도해 주세요.');
       const verifier=base64(crypto.getRandomValues(new Uint8Array(48)));
       const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
       sessionStorage.setItem(challengeKey,JSON.stringify({verifier,created:Date.now(),hash:location.hash}));
@@ -113,7 +113,7 @@
       try{await remember(result.session,until,seq);}catch{forgetResume();}
       if(seq===generation)await mount(result.ui,{api,credential:result.session,until,historyKey});
     }catch(e){
-      lock(e.message==='ACCESS_DENIED'?'접근 권한이 없는 계정입니다.':e.message==='AUTH_REQUIRED'?'로그인이 만료됐습니다. 다시 로그인해 주세요.':'인증 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요.');
+      lock(e.message==='ACCESS_DENIED'?'열 수 없습니다.':e.message==='AUTH_REQUIRED'?'로그인이 만료됐습니다. 다시 로그인해 주세요.':'인증 서버에 연결하지 못했습니다. 네트워크를 확인해 주세요.');
     }
   }
   login.onclick=signIn;

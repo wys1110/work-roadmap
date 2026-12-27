@@ -4,24 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <meta name="robots" content="noindex, nofollow">
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-sXYzm7d56jEpdBQ4kItEqhfe6It6wWesznyeH2TRz7Y='; style-src 'self' 'unsafe-inline'; connect-src https://entry-portal-7c49e2.vercel.app; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>로그인</title>
-  <link rel="stylesheet" href="./board.css?v=cHlMAvDXPx">
-  <link rel="stylesheet" href="./work.css?v=cHlMAvDXPx">
-  <script defer src="./editor.js?v=cHlMAvDXPx"></script>
-  <script defer src="./work.js?v=cHlMAvDXPx"></script>
+  <link rel="stylesheet" href="./board.css?v=5QI14H7BbQmcmj" integrity="sha256-5QI14/H7BbQmcm+jl2rpsiIQYD0wp1P6HZ2MVLppHXY=">
+  <link rel="stylesheet" href="./work.css?v=bYzriRnwk9BNuH" integrity="sha256-bYzriRnwk9BNuHAxfE1hxntIBZbg1wyGtiUvPQq95ks=">
+  <script defer src="./editor.js?v=76yq9oHJQqXzlq" integrity="sha256-76yq9oHJQqXzlqwnFIfCoGGSMS0JJqXgUUzd8MCYkLc="></script>
+  <script defer src="./work.js?v=9iVlanDPIxFAZj" integrity="sha256-9iVlanDPIxFAZjxCiBxCZVlQs+fwKL5+gIgCOt2cuP4="></script>
 </head>
 <body>
   <main>
-    <section id="gate" aria-labelledby="welcome">
-      <div class="illustration" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-      <div class="intro">
-        <h1 id="welcome">로그인</h1>
-        <p id="hint" role="status">등록된 Google 계정으로 로그인해 주세요.</p>
-        <button class="primary" type="button" id="login" disabled>Google 계정으로 로그인</button>
-        <noscript>이 화면을 사용하려면 JavaScript를 켜 주세요.</noscript>
+    <section id="gate" aria-label="로그인">
+      <div class="icon" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="6" y="13" width="20" height="15" rx="4"/>
+          <path d="M10 13V9a6 6 0 0 1 12 0v4M16 19v3"/>
+        </svg>
       </div>
+      <button type="button" id="login" aria-label="열기 · Google 로그인" disabled>열기</button>
+      <p id="hint" role="status"></p>
+      <noscript>JavaScript를 켜 주세요.</noscript>
     </section>
   </main>
 </body>
